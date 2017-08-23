@@ -9,7 +9,12 @@ import com.wireguard.crypto.KeyEncoding;
 /**
  * InputFilter for entering WireGuard private/public keys encoded with base64.
  */
-class KeyInputFilter implements InputFilter {
+
+public class KeyInputFilter implements InputFilter {
+    public static KeyInputFilter newInstance() {
+        return new KeyInputFilter();
+    }
+
     @Override
     public CharSequence filter(final CharSequence source,
                                final int sStart, final int sEnd,
