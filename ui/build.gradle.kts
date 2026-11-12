@@ -5,21 +5,24 @@ val pkg: String = providers.gradleProperty("wireguardPackageName").get()
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.legacy.kapt)
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
 android {
-    compileSdk = 36
+    compileSdk = 37
     buildFeatures {
         buildConfig = true
         dataBinding = true
         viewBinding = true
+        compose = true
     }
     namespace = pkg
     defaultConfig {
-        applicationId = pkg
-        minSdk = 24
-        versionCode = providers.gradleProperty("wireguardVersionCode").get().toInt()
-        versionName = providers.gradleProperty("wireguardVersionName").get()
+        applicationId = "com.dku.pixelvpn"
+        minSdk = 37
+        targetSdk = 37
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("int", "MIN_SDK_VERSION", minSdk.toString())
     }
     compileOptions {
@@ -31,7 +34,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles("proguard-android-optimize.txt")
+            proguardFiles("proguard-android-optimize.txt", "proguard-pixel.pro")
             packaging {
                 resources {
                     excludes += "DebugProbesKt.bin"
@@ -60,7 +63,9 @@ android {
 }
 
 dependencies {
-    implementation(project(":tunnel"))
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha28")
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
