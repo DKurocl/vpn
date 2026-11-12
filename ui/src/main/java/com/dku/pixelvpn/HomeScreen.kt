@@ -1,0 +1,189 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package com.dku.pixelvpn
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.dku.pixelvpn.Status.on
+
+/** Everything Home shows, as plain values, so tests and renders can pose it. */
+data class HomeState(
+    val kind: Status.Kind,
+    val check: Health.Check = Health.Check(),
+    val live: Vpn.Live? = null,
+    val monthBytes: Long = 0,
+    val error: String? = null,
+    val now: Long = System.currentTimeMillis(),
+)
+
+@Composable
+fun HomeScreen(
+    s: HomeState,
+    onToggle: () -> Unit = {}, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
+    onDetails: () -> Unit = {}, onRetry: () -> Unit = {}, onDismissError: () -> Unit = {},
+) {
+    val cs = MaterialTheme.colorScheme
+    Scaffold(containerColor = Surfaces.page) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onSettings, modifier = Modifier.semantics { contentDescription = "Settings" }) { AppIcon(Glyph.SETTINGS) }
+            }
+            Spacer(Modifier.height(40.dp))
+            ShieldButton(s.kind, onClick = if (s.kind == Status.Kind.SETUP) onImport else onToggle)
+            Spacer(Modifier.height(4.dp))
+            AnimatedContent(
+                Status.headline(s.kind),
+                transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
+                label = "headline",
+            ) { text ->
+                Text(text, style = MaterialTheme.typography.displaySmallEmphasized, color = cs.onSurface,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                subtitle(s), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(24.dp))
+
+            s.error?.let { message ->
+                Surface(shape = RoundedCornerShape(24.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+                        Text(message, style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer)
+                        Row(Modifier.align(Alignment.End)) {
+                            TextButton(onClick = onDismissError) { Text("Dismiss", color = cs.onErrorContainer) }
+                            TextButton(onClick = onRetry) { Text("Try again", color = cs.onErrorContainer) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            if (s.kind == Status.Kind.SETUP) {
+                Button(onClick = onImport, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
+                    AppIcon(Glyph.IMPORT, color = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import WireGuard profile")
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Choose the .conf file of your server from Files. It stays encrypted on this phone.",
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+            }
+
+            AnimatedVisibility(s.kind.on, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                LiveCard(s, onDetails)
+            }
+            AnimatedVisibility(s.kind == Status.Kind.OFF, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                MonthCard(s.monthBytes, onDetails)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+private fun subtitle(s: HomeState): String = when (s.kind) {
+    Status.Kind.SETUP -> "Your own WireGuard server, one tap away."
+    Status.Kind.OFF -> "Tap to connect"
+    Status.Kind.CONNECTING -> "Reaching your server…"
+    Status.Kind.DISCONNECTING -> "Closing the tunnel…"
+    Status.Kind.CHECKING -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ").ifEmpty { "Checking the route…" }
+    Status.Kind.PROTECTED -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ")
+    Status.Kind.PROBLEM -> s.check.message ?: "Check the connection."
+}
+
+/** Live numbers under the shield; tapping opens Connection, which grows out of this card. */
+@Composable
+private fun LiveCard(s: HomeState, onDetails: () -> Unit) {
+    val live = s.live ?: Vpn.Live()
+    val origins = LocalPageOrigins.current
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    Surface(
+        onClick = { origins.mark(bounds); onDetails() }, shape = RoundedCornerShape(PageMotion.CARD_CORNER), color = Surfaces.card,
+        modifier = Modifier.fillMaxWidth().onGloballyPositioned { bounds = it.boundsInRoot() }
+            .semantics(mergeDescendants = true) { contentDescription = "Connection details" },
+    ) {
+        Column(Modifier.padding(vertical = 18.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Stat(Glyph.DOWN, "Down", Format.rate(live.rxRate), Modifier.weight(1f))
+                Stat(Glyph.UP, "Up", Format.rate(live.txRate), Modifier.weight(1f))
+                Stat(Glyph.TIMER, "Connected", Format.duration(s.now - live.since), Modifier.weight(1f))
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth()) {
+                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "—", Modifier.weight(1f))
+                Stat(Glyph.DATA, "This session", Format.bytes(live.rx + live.tx), Modifier.weight(1f))
+                Stat(Glyph.SERVER, "This month", Format.bytes(s.monthBytes), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthCard(monthBytes: Long, onDetails: () -> Unit) {
+    if (monthBytes <= 0) return
+    Surface(onClick = onDetails, shape = RoundedCornerShape(PageMotion.CARD_CORNER), color = Surfaces.card, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            AppIcon(Glyph.DATA, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text("This month", style = MaterialTheme.typography.titleMedium)
+                Text("${Format.bytes(monthBytes)} through your server", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** A number that rolls when it changes, with its icon and label. */
+@Composable
+private fun Stat(glyph: Glyph, label: String, value: String, modifier: Modifier) {
+    Column(modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AppIcon(glyph, Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary)
+        RollingText(value, MaterialTheme.typography.titleMediumEmphasized)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            autoSize = fitText(MaterialTheme.typography.labelMedium))
+    }
+}
+
+@Composable
+fun RollingText(value: String, style: androidx.compose.ui.text.TextStyle) {
+    AnimatedContent(
+        value,
+        transitionSpec = {
+            (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) using SizeTransform(clip = false)
+        },
+        label = "rolling",
+    ) { Text(it, style = style, maxLines = 1, autoSize = fitText(style)) }
+}
+
+/** At the largest font sizes a one-line label shrinks to fit instead of being cut. */
+fun fitText(style: androidx.compose.ui.text.TextStyle) =
+    androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(7f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = style.fontSize, stepSize = androidx.compose.ui.unit.TextUnit(0.5f, androidx.compose.ui.unit.TextUnitType.Sp))

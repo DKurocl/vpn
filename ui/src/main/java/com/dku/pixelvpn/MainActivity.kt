@@ -1,0 +1,233 @@
+package com.dku.pixelvpn
+
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dku.pixelvpn.Status.on
+import com.wireguard.config.Config
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG }
+
+class MainActivity : ComponentActivity() {
+    /** From a launcher shortcut or the widget: "on" or "off". */
+    private val shortcut = mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        shortcut.value = intent?.getStringExtra(EXTRA_TURN)
+        setContent { AppTheme { Root(shortcut.value) { shortcut.value = null } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        shortcut.value = intent.getStringExtra(EXTRA_TURN)
+    }
+
+    override fun onStart() { super.onStart(); Vpn.watch() }
+    override fun onStop() { Vpn.unwatch(); super.onStop() }
+
+    companion object { const val EXTRA_TURN = "turn" }
+}
+
+@Composable
+private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val show: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+
+    val phase by Vpn.phase.collectAsStateWithLifecycle()
+    val check by Health.check.collectAsStateWithLifecycle()
+    val live by Vpn.live.collectAsStateWithLifecycle()
+    val error by Vpn.error.collectAsStateWithLifecycle()
+    val log by Vpn.log.collectAsStateWithLifecycle()
+    val kind = Status.of(phase, check.state)
+
+    // A clock for durations and "ago", once a second.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    var month by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(now / 5000, phase) { month = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())) }
+
+    // Felt, not only seen: a pulse when protection is confirmed, a buzz when it fails.
+    var lastKind by remember { mutableStateOf(kind) }
+    LaunchedEffect(kind) {
+        if (kind == Status.Kind.PROTECTED && lastKind != Status.Kind.PROTECTED) Haptics.confirm(view)
+        if (kind == Status.Kind.PROBLEM && lastKind != Status.Kind.PROBLEM) Haptics.reject(view)
+        lastKind = kind
+    }
+
+    var stack by rememberSaveable { mutableStateOf(listOf(Page.HOME.name)) }
+    fun open(p: Page) { if (stack.last() != p.name) stack = stack + p.name }
+    fun back() { if (stack.size > 1) stack = stack.dropLast(1) }
+
+    // ---- turning on: Android's VPN consent first, once -------------------------------------
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) scope.launch { Vpn.turn(true) }
+        else show("Android needs your OK to start the VPN.")
+    }
+    fun turn(on: Boolean) {
+        Haptics.tick(view)
+        if (!on) { scope.launch { Vpn.turn(false) }; return }
+        val ask = Vpn.permissionIntent(ctx)
+        if (ask != null) consent.launch(ask) else scope.launch { Vpn.turn(true) }
+    }
+    LaunchedEffect(shortcut, phase) {
+        if (shortcut != null && phase != Vpn.Phase.NO_PROFILE) { turn(shortcut == "on"); onShortcutDone() }
+    }
+
+    // ---- profile import and export ---------------------------------------------------------
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { readProfile(ctx, uri) } }
+            result.onSuccess { (config, problem) ->
+                if (problem != null) show(problem)
+                else { Vpn.replaceProfile(config!!); show("Profile imported. Tap to connect.") }
+            }.onFailure { show("That file isn't a WireGuard profile.") }
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            val text = ProfileStore.export(ctx) ?: return@launch
+            runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
+                .onSuccess { show("Profile saved") }.onFailure { show("Couldn't save the profile") }
+        }
+    }
+    fun withFingerprint(title: String, then: () -> Unit) {
+        val prompt = BiometricPrompt.Builder(ctx).setTitle(title)
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        prompt.authenticate(CancellationSignal(), ctx.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = then()
+        })
+    }
+
+    // ---- settings ------------------------------------------------------------------------------
+    var allowLan by remember { mutableStateOf(Prefs.allowLan(ctx)) }
+    var bypass by remember { mutableStateOf(Prefs.bypass(ctx)) }
+    var haptics by remember { mutableStateOf(Prefs.haptics(ctx)) }
+    var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
+    val clipboard = LocalClipboard.current
+
+    val home = HomeState(kind, check, live, month, error, now)
+    CompositionLocalProvider(LocalMessages provides show) {
+        Box(Modifier.fillMaxSize()) {
+            PageStack(stack, onPop = ::back) { page ->
+                when (Page.valueOf(page)) {
+                    Page.HOME -> HomeScreen(
+                        home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
+                        onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
+                        onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
+                    )
+                    Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
+                    Page.SETTINGS -> SettingsPage(
+                        SettingsState(
+                            allowLan, bypass.size, remember(phase) { Vpn.systemSettings() },
+                            Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
+                            remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
+                        ),
+                        ::back,
+                        onAllowLan = { allowLan = it; Prefs.setAllowLan(ctx, it); Vpn.reapply() },
+                        onApps = { open(Page.APPS) },
+                        onAndroidVpn = { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
+                        onReplace = { withFingerprint("Replace profile") { importer.launch(arrayOf("*/*")) } },
+                        onExport = { withFingerprint("Export profile") { exporter.launch("vpn.conf") } },
+                        onTile = {
+                            ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                                ComponentName(ctx, VpnTileService::class.java), "VPN",
+                                Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
+                            ) {}
+                        },
+                        onWidget = { AppWidgetManager.getInstance(ctx).requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null) },
+                        onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
+                        onLog = { open(Page.LOG) },
+                    )
+                    Page.APPS -> {
+                        LaunchedEffect(Unit) { if (apps == null) apps = withContext(Dispatchers.IO) { launchableApps(ctx) } }
+                        AppsPage(apps, bypass, ::back) { pkg, on ->
+                            bypass = if (on) bypass + pkg else bypass - pkg
+                            Prefs.setBypass(ctx, bypass)
+                            Vpn.reapply()
+                        }
+                    }
+                    Page.LOG -> LogPage(log, ::back,
+                        onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
+                        onClear = Vpn::clearLog)
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+        }
+    }
+}
+
+/** Parses and checks a chosen file: the profile, or what is wrong with it. */
+private fun readProfile(ctx: android.content.Context, uri: Uri): Pair<Config?, String?> {
+    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(65_537) } ?: error("unreadable")
+    require(bytes.size in 1..65_536)
+    val config = Config.parse(bytes.inputStream())
+    val i = config.`interface`
+    val shape = ProfileShape(
+        peers = config.peers.size,
+        allowedIps = config.peers.firstOrNull()?.allowedIps?.map { it.toString() }.orEmpty(),
+        endpointHost = config.peers.firstOrNull()?.endpoint?.orElse(null)?.host,
+        perAppRules = i.includedApplications.size + i.excludedApplications.size,
+    )
+    val problem = ProfileRules.problem(shape)
+    return (if (problem == null) config else null) to problem
+}
+
+/** Apps with a launcher icon, Ukrainian ones suggested first. */
+private fun launchableApps(ctx: android.content.Context): List<AppEntry> {
+    val pm = ctx.packageManager
+    val size = (36 * ctx.resources.displayMetrics.density).toInt()
+    return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .map { it.activityInfo.applicationInfo }
+        .distinctBy { it.packageName }
+        .filter { it.packageName != ctx.packageName }
+        .map { info ->
+            AppEntry(
+                info.packageName, pm.getApplicationLabel(info).toString(),
+                runCatching { pm.getApplicationIcon(info).toBitmap(size, size).asImageBitmap() }.getOrNull(),
+                suggested = BypassHints.ukrainian(info.packageName),
+            )
+        }
+        .sortedBy { it.label.lowercase() }
+}

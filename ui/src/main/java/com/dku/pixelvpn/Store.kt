@@ -1,0 +1,104 @@
+package com.dku.pixelvpn
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import com.wireguard.config.Config
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Small settings, in one private preferences file. */
+object Prefs {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("vpn", Context.MODE_PRIVATE)
+
+    /** The owner wants the tunnel up (restored after a reboot when Always-on is off). */
+    fun wantUp(ctx: Context) = p(ctx).getBoolean("want_up", false)
+    fun setWantUp(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("want_up", v).apply()
+
+    fun allowLan(ctx: Context) = p(ctx).getBoolean("allow_lan", false)
+    fun setAllowLan(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("allow_lan", v).apply()
+
+    /** Packages that go around the tunnel. */
+    fun bypass(ctx: Context): Set<String> = p(ctx).getStringSet("bypass", emptySet())!!.toSet()
+    fun setBypass(ctx: Context, v: Set<String>) = p(ctx).edit().putStringSet("bypass", v).apply()
+
+    fun haptics(ctx: Context) = p(ctx).getBoolean("haptics", true)
+    fun setHaptics(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("haptics", v).apply()
+
+    fun usage(ctx: Context, month: String) = p(ctx).getLong("usage_$month", 0L)
+    fun addUsage(ctx: Context, month: String, bytes: Long) {
+        if (bytes <= 0) return
+        p(ctx).edit().putLong("usage_$month", usage(ctx, month) + bytes).apply()
+    }
+
+    fun lastRestart(ctx: Context) = p(ctx).getLong("last_restart", 0L).takeIf { it > 0 }
+    fun setLastRestart(ctx: Context, at: Long) = p(ctx).edit().putLong("last_restart", at).apply()
+}
+
+/**
+ * The one WireGuard profile, encrypted with a key that never leaves Android's keystore, in the
+ * no-backup directory. 0.1/0.2 kept it as plain text in the app's files; that copy is moved in
+ * and deleted on first start.
+ */
+object ProfileStore {
+    private const val FILE = "profile.bin"
+    private const val ALIAS = "vpn-profile"
+
+    private fun file(ctx: Context) = File(ctx.noBackupFilesDir, FILE)
+
+    fun exists(ctx: Context) = file(ctx).exists() || legacy(ctx).isNotEmpty()
+
+    fun load(ctx: Context): Config? {
+        migrate(ctx)
+        val f = file(ctx)
+        if (!f.exists()) return null
+        return runCatching {
+            val bytes = f.readBytes()
+            val iv = bytes.copyOfRange(1, 1 + bytes[0])
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            val text = cipher.doFinal(bytes, 1 + iv.size, bytes.size - 1 - iv.size)
+            Config.parse(text.inputStream())
+        }.getOrNull()
+    }
+
+    fun save(ctx: Context, config: Config) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.doFinal(config.toWgQuickString().toByteArray())
+        val iv = cipher.iv
+        val tmp = File(ctx.noBackupFilesDir, "$FILE.tmp")
+        tmp.writeBytes(byteArrayOf(iv.size.toByte()) + iv + sealed)
+        check(tmp.renameTo(file(ctx))) { "Could not save the profile" }
+    }
+
+    /** wg-quick text for "Export profile". */
+    fun export(ctx: Context): String? = load(ctx)?.toWgQuickString()
+
+    private fun legacy(ctx: Context) = ctx.filesDir.listFiles { f -> f.name.endsWith(".conf") }.orEmpty().toList()
+
+    private fun migrate(ctx: Context) {
+        val old = legacy(ctx)
+        if (old.isEmpty()) return
+        if (!file(ctx).exists()) runCatching { save(ctx, old.first().inputStream().use { Config.parse(it) }) }
+        if (file(ctx).exists()) old.forEach { it.delete() }
+    }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+}
