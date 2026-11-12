@@ -132,10 +132,7 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "press")
 
     Box(
-        modifier.size(size * 1.45f).semantics {
-            contentDescription = "VPN"
-            stateDescription = Status.headline(kind)
-        },
+        modifier.size(size * 1.45f),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -149,8 +146,22 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
             if (kind == Status.Kind.PROTECTED) ringAt(confirm.value, 0.8f)
         }
         Box(
+            // The shape itself is the button: TalkBack reads "VPN, Protected, double-tap to disconnect".
             Modifier.size(size).scale(scale)
-                .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick),
+                .clickable(
+                    interactionSource = press, indication = null, role = Role.Button,
+                    onClickLabel = when (kind) {
+                        Status.Kind.SETUP -> "import a profile"
+                        Status.Kind.PAUSED -> "resume"
+                        Status.Kind.PROTECTED, Status.Kind.CHECKING, Status.Kind.PROBLEM, Status.Kind.CONNECTING -> "disconnect"
+                        else -> "connect"
+                    },
+                    onClick = onClick,
+                )
+                .semantics {
+                    contentDescription = "VPN"
+                    stateDescription = Status.headline(kind)
+                },
             contentAlignment = Alignment.Center,
         ) {
             val path = remember { Path() }
