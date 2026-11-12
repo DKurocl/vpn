@@ -40,7 +40,7 @@ jobs:
         with:
           gradle-version: 9.9.1
       - name: Test, lint and build
-        run: gradle :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease --no-daemon
+        run: gradle :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease :ui:assembleDebug :ui:assembleDebugAndroidTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,6 +52,12 @@ jobs:
         with:
           name: VPN-install
           path: ui/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VPN-ui-tests
+          path: |
+            ui/build/outputs/apk/debug/*.apk
+            ui/build/outputs/apk/androidTest/debug/*.apk
   screenshots:
     # Every page, state and widget rendered on the JVM and compared with its golden in
     # ui/src/screenshotTest/goldens, so a layout or color change never slips in unseen.
@@ -91,6 +97,10 @@ jobs:
         with:
           name: VPN-install
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPN-ui-tests
+          path: uitests
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -103,6 +113,10 @@ jobs:
           profile: pixel_6
           script: |
             mkdir -p out
+            adb install uitests/debug/*.apk
+            adb install uitests/androidTest/debug/*.apk
+            adb shell am instrument -w com.dku.pixelvpn.debug.test/androidx.test.runner.AndroidJUnitRunner | tee out/instrumentation.txt
+            grep -Eq 'OK \([0-9]+ tests?\)' out/instrumentation.txt
             adb install release/*.apk
             for i in 1 2 3; do adb shell am force-stop com.dku.pixelvpn; sleep 1; adb shell am start -W -n com.dku.pixelvpn/.MainActivity | grep -E 'TotalTime' | sed "s/^/run $i: /"; done | tee out/cold-start.txt
             { echo "### Cold start (release, emulator)"; echo '```'; cat out/cold-start.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
