@@ -38,6 +38,7 @@ class VpnTileService : TileService() {
             else -> Tile.STATE_INACTIVE
         }
         tile.subtitle = when (kind) {
+            Status.Kind.PAUSED -> "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
             Status.Kind.PROTECTED -> listOfNotNull(check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ").ifEmpty { "Protected" }
             else -> Status.short(kind)
         }

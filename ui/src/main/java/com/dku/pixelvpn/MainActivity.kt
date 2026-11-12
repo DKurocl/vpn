@@ -85,7 +85,12 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     var month by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(now / 5000, phase) { month = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())) }
+    var days by remember { mutableStateOf(emptyList<Long>()) }
+    LaunchedEffect(now / 5000, phase) {
+        val t = System.currentTimeMillis()
+        month = Prefs.usage(ctx, Usage.monthKey(t))
+        days = Usage.lastDays(t, 30).map { Prefs.usageDay(ctx, it) }
+    }
 
     // Felt, not only seen: a pulse when protection is confirmed, a buzz when it fails.
     var lastKind by remember { mutableStateOf(kind) }
@@ -104,8 +109,17 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         if (r.resultCode == android.app.Activity.RESULT_OK) scope.launch { Vpn.turn(true) }
         else show("Android needs your OK to start the VPN.")
     }
+    // Notifications only say something when it matters (pause countdown, VPN went off); ask once.
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun askNotificationsOnce() {
+        if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (Prefs.askedNotifications(ctx)) return
+        Prefs.setAskedNotifications(ctx)
+        notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     fun turn(on: Boolean) {
         Haptics.tick(view)
+        if (on) askNotificationsOnce()
         if (!on) { scope.launch { Vpn.turn(false) }; return }
         val ask = Vpn.permissionIntent(ctx)
         if (ask != null) consent.launch(ask) else scope.launch { Vpn.turn(true) }
@@ -147,7 +161,7 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     val clipboard = LocalClipboard.current
 
-    val home = HomeState(kind, check, live, month, error, now)
+    val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days, remember(phase, check) { Prefs.port(ctx) })
     CompositionLocalProvider(LocalMessages provides show) {
         Box(Modifier.fillMaxSize()) {
             PageStack(stack, onPop = ::back) { page ->
@@ -156,6 +170,8 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                         home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
                         onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
                         onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
+                        onPause = { m -> Haptics.tick(view); askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
+                        onResume = { turn(true) },
                     )
                     Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
                     Page.SETTINGS -> SettingsPage(

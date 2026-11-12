@@ -1,4 +1,4 @@
-# VPN 1.0 handoff
+# VPN 1.1 handoff
 
 Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md first.
 
@@ -12,6 +12,8 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 | `Logic.kt` | Pure decisions, unit-tested: profile rules, routes, rates, usage, watchdog, formatting |
 | `HomeScreen.kt`, `ShieldButton.kt`, `Pages.kt` | UI; `Navigation.kt`, `Components.kt`, `Theme.kt` shared with Earbuds |
 | `Tile.kt`, `Widgets.kt`, `VpnFunctions.kt`, `App.kt` | Quick Settings, widget, Gemini, boot restore |
+| `Notices.kt` | Pause countdown (Live Update) and its alarm, "VPN is off" heads-up |
+| `server/alt-ports.sh` | Server side of the port fallback (UDP 443 and 53 to WireGuard) |
 
 ## Decisions
 
@@ -22,6 +24,12 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - No ad switch: Private DNS / router DNS does it for every app with and without the VPN.
 - Nothing animates or polls at rest: counters every second only while the app is open, every 30 s otherwise
   while the tunnel is up; the shape turns only while connecting.
+
+- Pause keeps "want up" so a reboot during a pause still resumes; Always-on waits while paused.
+- Port fallback: no handshake in 10 s on a validated network → 443 → 53; the port that worked is kept.
+- Not done on purpose: Ukrainian sites around the VPN by country (about 10 600 routes: slow connects),
+  a speed test or other tools (owner: keep the VPN simple). Next: AmneziaWG obfuscation as the last
+  automatic step, for networks that recognise WireGuard itself (needs the native library built from source).
 
 ## Still to try on the phone
 

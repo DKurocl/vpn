@@ -83,8 +83,19 @@ class ScreenshotTest {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
     }
 
+    private val days = List(30) { i -> if (i % 9 == 4) 0L else 400_000_000L + (i * 731_000_000L) % 4_200_000_000L }
+
     @Test fun details() = shoot("page-details") {
-        DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW), {}, {})
+        DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})
+    }
+    @Test fun paused() = shoot("home-paused") { HomeScreen(HomeState(Status.Kind.PAUSED, monthBytes = 48_300_000_000, now = NOW, pauseUntil = NOW + 900_000)) }
+    @Test fun portal() = shoot("home-portal") {
+        HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Wi-Fi", portal = true, message = "This Wi-Fi wants you to sign in first."), live, 48_300_000_000, now = NOW))
+    }
+    /** Connection scrolled to the month, where the 30-day bars are. */
+    @Config(qualifiers = "w448dp-h1800dp-night-xxhdpi")
+    @Test fun detailsFull() = shoot("page-details-full") {
+        DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})
     }
     @Test fun settings() = shoot("page-settings") {
         SettingsPage(SettingsState(allowLan = false, bypassCount = 2, system = true to false, server = "141.147.10.20:51820", version = "1.0.0"), {})
@@ -104,16 +115,24 @@ class ScreenshotTest {
         LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Frankfurt, Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
     }
 
-    /** The widget at its two sizes, as the launcher would inflate it. */
+    /** The widget at its three sizes, as the launcher would inflate it (no profile yet: setup state). */
     @Test fun widgets() {
         val ctx = compose.activity
         val host = FrameLayout(ctx)
         val d = ctx.resources.displayMetrics.density
+        val views = Widgets.views(ctx)
+        fun sized(w: Int, h: Int) = views.apply(ctx, host).also {
+            // RemoteViews built from a size map applies the closest layout to the host's size.
+            it.layoutParams = FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt())
+        }
         val wide = android.widget.RemoteViews(ctx.packageName, R.layout.widget_wide).apply(ctx, host)
         val small = android.widget.RemoteViews(ctx.packageName, R.layout.widget_small).apply(ctx, host)
+        val dash = android.widget.RemoteViews(ctx.packageName, R.layout.widget_dashboard).apply(ctx, host)
         host.addView(wide, FrameLayout.LayoutParams((260 * d).toInt(), (72 * d).toInt()))
         host.addView(small, FrameLayout.LayoutParams((72 * d).toInt(), (72 * d).toInt()).apply { topMargin = (90 * d).toInt() })
-        host.measure(View.MeasureSpec.makeMeasureSpec((300 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((180 * d).toInt(), View.MeasureSpec.EXACTLY))
+        host.addView(dash, FrameLayout.LayoutParams((400 * d).toInt(), (260 * d).toInt()).apply { topMargin = (180 * d).toInt() })
+        check(sized(80, 80) != null)
+        host.measure(View.MeasureSpec.makeMeasureSpec((420 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((460 * d).toInt(), View.MeasureSpec.EXACTLY))
         host.layout(0, 0, host.measuredWidth, host.measuredHeight)
         save("widgets", host, Color.parseColor("#1B1B1F"))
     }

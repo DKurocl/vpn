@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
             }
             item { InfoRow(it, Glyph.IPV6, "IPv6", c.ipv6 ?: "—") }
             item { InfoRow(it, Glyph.LATENCY, "Latency", c.latencyMs?.let { ms -> "$ms ms" } ?: "—") }
+            s.port?.let { port -> item { InfoRow(it, Glyph.PORT, "Port", "$port: this network blocked the usual one") } }
         }
         if (live != null) ListGroup("This session") {
             item { InfoRow(it, if (c.transport == "Wi-Fi") Glyph.WIFI else Glyph.CELLULAR, "Network", c.transport ?: "—") }
@@ -67,6 +70,9 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            if (s.days.any { it > 0 }) item {
+                Surface(color = Surfaces.card, shape = it.shape, modifier = Modifier.fillMaxWidth()) { DaysChart(s.days) }
             }
         }
         if (c.at > 0) Text(
@@ -117,6 +123,41 @@ private fun TrafficGraph(live: Vpn.Live) {
                 }
                 line({ it.second }, cs.tertiary)
                 line({ it.first }, cs.primary)
+            }
+        }
+    }
+}
+
+/** Last 30 days as bars, today in the primary color; tap a bar to read it. */
+@Composable
+private fun DaysChart(days: List<Long>) {
+    val cs = MaterialTheme.colorScheme
+    var picked by remember { mutableIntStateOf(days.lastIndex) }
+    val peak = (days.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("Last 30 days", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            val label = when (val back = days.lastIndex - picked) { 0 -> "Today"; 1 -> "Yesterday"; else -> "$back days ago" }
+            Text("$label · ${Format.bytes(days.getOrElse(picked) { 0 })}", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(96.dp)
+                .pointerInput(days.size) {
+                    detectTapGestures { o -> picked = (o.x / size.width * days.size).toInt().coerceIn(0, days.lastIndex) }
+                }
+                .semantics { contentDescription = "Traffic per day, last 30 days" },
+        ) {
+            val slot = size.width / days.size
+            val bar = slot * 0.62f
+            days.forEachIndexed { i, v ->
+                val h = (v.toFloat() / peak * size.height).coerceAtLeast(if (v > 0) 3.dp.toPx() else 1.dp.toPx())
+                val color = when {
+                    i == picked -> cs.primary
+                    v > 0 -> cs.primary.copy(alpha = 0.38f)
+                    else -> cs.outlineVariant
+                }
+                drawRoundRect(color, Offset(i * slot + (slot - bar) / 2, size.height - h), androidx.compose.ui.geometry.Size(bar, h),
+                    androidx.compose.ui.geometry.CornerRadius(bar / 2))
             }
         }
     }
