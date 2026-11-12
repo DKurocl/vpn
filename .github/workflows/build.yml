@@ -1,0 +1,143 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vpn-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      owner_key: ${{ steps.key.outputs.owner }}
+    env:
+      HUSH_KEYSTORE_PASSWORD: ${{ secrets.HUSH_KEYSTORE_PASSWORD }}
+      HUSH_KEY_ALIAS: ${{ secrets.HUSH_KEY_ALIAS }}
+      HUSH_KEY_PASSWORD: ${{ secrets.HUSH_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Owner signing key
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.HUSH_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/owner.jks"
+            echo "HUSH_KEYSTORE=$RUNNER_TEMP/owner.jks" >> "$GITHUB_ENV"
+            echo "owner=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No HUSH_KEYSTORE_B64 secret; the release APK is signed with the CI debug key."
+          fi
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Use preinstalled Android SDK
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 9.9.1
+      - name: Test, lint and build
+        run: gradle :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VPN-checks
+          path: |
+            ui/build/reports/
+            ui/build/test-results/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VPN-install
+          path: ui/build/outputs/apk/release/*.apk
+  screenshots:
+    # Every page, state and widget rendered on the JVM and compared with its golden in
+    # ui/src/screenshotTest/goldens, so a layout or color change never slips in unseen.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Use preinstalled Android SDK
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-sdk35
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 9.9.1
+      - name: Render and compare with goldens
+        run: gradle :ui:testDebugUnitTest --tests '*ScreenshotTest*' -Pscreenshots=true --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VPN-screenshots
+          path: |
+            ui/build/screenshots/
+            ui/build/test-results/
+  smoke:
+    # The release build installs, starts cold without a crash, and keeps nothing running in the background.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPN-install
+          path: release
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            mkdir -p out
+            adb install release/*.apk
+            for i in 1 2 3; do adb shell am force-stop com.dku.pixelvpn; sleep 1; adb shell am start -W -n com.dku.pixelvpn/.MainActivity | grep -E 'TotalTime' | sed "s/^/run $i: /"; done | tee out/cold-start.txt
+            { echo "### Cold start (release, emulator)"; echo '```'; cat out/cold-start.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            sleep 3
+            adb exec-out screencap -p > out/first-launch.png
+            adb shell pidof com.dku.pixelvpn
+            adb logcat -d -s AndroidRuntime:E > out/crash.log
+            ! grep -q "FATAL EXCEPTION" out/crash.log
+            adb shell input keyevent KEYCODE_HOME
+            sleep 2
+            adb shell dumpsys activity services com.dku.pixelvpn > out/services.txt
+            ! grep -q 'ServiceRecord' out/services.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VPN-smoke
+          path: out/
+  release:
+    # Every main build becomes a GitHub release that Obtainium installs, only with the owner key.
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.owner_key == 'true'
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPN-install
+          path: apk
+      - name: Name the APK
+        run: mv apk/*.apk "apk/VPN-${{ github.run_number }}.apk"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: VPN build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: apk/*.apk
+          make_latest: true

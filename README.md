@@ -1,40 +1,34 @@
-# Android GUI for [WireGuard](https://www.wireguard.com/)
+# VPN
 
-**[Download from the Play Store](https://play.google.com/store/apps/details?id=com.wireguard.android)**
+A personal Android VPN for one Pixel 10 Pro XL (Android 17) and one WireGuard server on Oracle Cloud.
+Built on WireGuard's official tunnel library (`com.wireguard.android:tunnel`, Apache-2.0, see COPYING);
+everything else is this app's own: Compose with Material 3 Expressive, no camera, no root, no updater.
 
-This is an Android GUI for [WireGuard](https://www.wireguard.com/). It [opportunistically uses the kernel implementation](https://git.zx2c4.com/android_kernel_wireguard/about/), and falls back to using the non-root [userspace implementation](https://git.zx2c4.com/wireguard-go/about/).
+## What it does
 
-## Building
+- **One control.** The shape in the middle is the switch and the state: a quiet circle when off; it
+  morphs through Material's expressive shapes and turns while connecting; it settles into a scalloped
+  seal with a shield-check when protection is confirmed; a warning gem when something is wrong.
+- **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
+  through the server: exit IP (Cloudflare trace, ipify fallback), city, DNS, IPv6 and latency.
+- **Live numbers.** Download and upload speed, time connected, this session and this month (against
+  Oracle's free 10 TB), a one-minute traffic graph on Connection.
+- **Apps that skip the VPN.** For banks and services that refuse a foreign IP; Ukrainian apps are
+  suggested. Everything else goes through the server.
+- **Allow local network.** Router, printer and TV stay reachable while connected.
+- **Watchdog.** If packets go out for a minute with no answer and an old handshake on a working
+  network, the tunnel is rebuilt (at most every ten minutes).
+- **Everywhere.** Quick Settings tile ("Frankfurt · 31 ms"), a home and lock-screen widget, launcher
+  shortcuts, Gemini ("turn on my VPN", "am I protected?" via App Functions), Always-on VPN.
+- **Safe profile.** The WireGuard profile is encrypted with an Android Keystore key, kept out of
+  every backup, and replaced or exported only after the fingerprint.
 
-```
-$ git clone --recurse-submodules https://git.zx2c4.com/wireguard-android
-$ cd wireguard-android
-$ ./gradlew assembleRelease
-```
+Ads: set Android's Private DNS to `dns.adguard-dns.com` (or the router's DNS to AdGuard): it works with
+and without the VPN, at no cost in battery or memory, so the app has no ad switch of its own.
 
-macOS users may need [flock(1)](https://github.com/discoteq/flock).
+## Build
 
-## Embedding
-
-The tunnel library is [on Maven Central](https://search.maven.org/artifact/com.wireguard.android/tunnel), alongside [extensive class library documentation](https://javadoc.io/doc/com.wireguard.android/tunnel).
-
-```
-implementation 'com.wireguard.android:tunnel:$wireguardTunnelVersion'
-```
-
-The library makes use of Java 8 features, so be sure to support those in your gradle configuration with [desugaring](https://developer.android.com/studio/write/java8-support#library-desugaring):
-
-```
-compileOptions {
-    sourceCompatibility JavaVersion.VERSION_17
-    targetCompatibility JavaVersion.VERSION_17
-    coreLibraryDesugaringEnabled = true
-}
-dependencies {
-    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.3"
-}
-```
-
-## Translating
-
-Please help us translate the app into several languages on [our translation platform](https://crowdin.com/project/WireGuard).
+`gradle :ui:assembleDebug` (Gradle 9.9.1, SDK 37). CI (`.github/workflows/build.yml`) runs unit tests,
+lint, JVM renders against goldens (`-Pscreenshots=true`, `-PrecordGoldens=true` to update) and a cold
+start on an emulator; with the owner key in the secrets (`HUSH_KEYSTORE_B64`, `HUSH_KEYSTORE_PASSWORD`,
+`HUSH_KEY_ALIAS`, `HUSH_KEY_PASSWORD`) every `main` build is a signed GitHub release for Obtainium.

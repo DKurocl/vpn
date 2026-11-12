@@ -1,0 +1,116 @@
+package com.dku.pixelvpn
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.ZoneId
+
+class LogicTest {
+    private val good = ProfileShape(1, listOf("0.0.0.0/0", "::/0"), "141.147.10.20", 0)
+
+    @Test fun aFullTunnelToAnIpv4ServerIsAccepted() = assertNull(ProfileRules.problem(good))
+
+    @Test fun profilesThatWouldLeakOrCannotBeCheckedAreRefused() {
+        assertNotNull(ProfileRules.problem(good.copy(peers = 2)))
+        assertNotNull(ProfileRules.problem(good.copy(endpointHost = null)))
+        assertNotNull(ProfileRules.problem(good.copy(endpointHost = "vpn.example.com")))
+        assertNotNull(ProfileRules.problem(good.copy(allowedIps = listOf("10.0.0.0/8", "::/0"))))
+        assertNotNull(ProfileRules.problem(good.copy(allowedIps = listOf("0.0.0.0/0"))))
+        assertNotNull(ProfileRules.problem(good.copy(perAppRules = 1)))
+    }
+
+    @Test fun ipv4LiteralsOnly() {
+        assertTrue(ProfileRules.isIpv4("1.2.3.4"))
+        assertFalse(ProfileRules.isIpv4("256.1.1.1"))
+        assertFalse(ProfileRules.isIpv4("01.2.3.4"))
+        assertFalse(ProfileRules.isIpv4("example.com"))
+    }
+
+    @Test fun localNetworkReplacesTheDefaultRouteWithPublicRanges() {
+        val routes = Routes.allowed(listOf("0.0.0.0/0", "::/0"), allowLan = true, dns = listOf("10.8.0.1", "1.1.1.1"))
+        assertFalse("0.0.0.0/0" in routes)
+        assertTrue("::/0" in routes)
+        assertTrue(Routes.PUBLIC_V4.all { it in routes })
+        // The server's own resolver on a private address stays reachable through the tunnel.
+        assertTrue("10.8.0.1/32" in routes)
+        assertFalse("1.1.1.1/32" in routes)
+    }
+
+    @Test fun withoutLocalNetworkRoutesAreUntouched() =
+        assertEquals(listOf("0.0.0.0/0", "::/0"), Routes.allowed(listOf("0.0.0.0/0", "::/0"), allowLan = false, dns = emptyList()))
+
+    @Test fun publicRangesSkipExactlyThePrivateNetworks() {
+        fun covered(ip: String): Boolean {
+            val v = ip.split('.').fold(0L) { a, p -> a * 256 + p.toLong() }
+            return Routes.PUBLIC_V4.any { cidr ->
+                val (base, bits) = cidr.split('/')
+                val b = base.split('.').fold(0L) { a, p -> a * 256 + p.toLong() }
+                val mask = if (bits.toInt() == 0) 0L else (0xFFFFFFFFL shl (32 - bits.toInt())) and 0xFFFFFFFFL
+                (v and mask) == (b and mask)
+            }
+        }
+        listOf("10.0.0.1", "172.16.5.4", "172.31.255.255", "192.168.1.1").forEach { assertFalse(it, covered(it)) }
+        listOf("1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.167.1.1", "141.147.10.20").forEach { assertTrue(it, covered(it)) }
+    }
+
+    @Test fun ratesPerSecondAndCounterResets() {
+        val a = Rates.Reading(1_000, 500, 10_000)
+        assertEquals(1000L to 500L, Rates.between(a, Rates.Reading(3_000, 1_500, 12_000)))
+        // A new session restarts the counters: count from zero, never negative.
+        assertEquals(250L to 100L, Rates.between(a, Rates.Reading(500, 200, 12_000)))
+        assertEquals(0L to 0L, Rates.between(null, a))
+        assertEquals(3_000L, Rates.added(a, Rates.Reading(3_000, 1_500, 12_000)))
+        assertEquals(1_500L, Rates.added(null, a))
+    }
+
+    @Test fun monthKeysFollowTheLocalCalendar() {
+        val kyiv = ZoneId.of("Europe/Kyiv")
+        assertEquals("202611", Usage.monthKey(1_794_484_800_000L, kyiv))
+        // 30 Nov 23:30 UTC is already 1 December in Kyiv.
+        assertEquals("202612", Usage.monthKey(1_796_081_400_000L, kyiv))
+    }
+
+    @Test fun watchdogOnlyForASilentTunnelOnAWorkingNetwork() {
+        val now = 10_000_000L
+        val stuck = { net: Boolean, last: Long? -> Watchdog.shouldRestart(now, now - 5_000, now - 120_000, now - 300_000, now - 600_000, net, last) }
+        assertTrue(stuck(true, null))
+        assertFalse("no network", stuck(false, null))
+        assertFalse("restarted recently", stuck(true, now - 60_000))
+        // Idle (nothing sent) is not stuck, however old the handshake.
+        assertFalse(Watchdog.shouldRestart(now, now - 600_000, now - 600_000, now - 900_000, now - 3_600_000, true, null))
+        // Answers keep coming: fine.
+        assertFalse(Watchdog.shouldRestart(now, now - 1_000, now - 2_000, now - 300_000, now - 600_000, true, null))
+        // Just connected: give it time.
+        assertFalse(Watchdog.shouldRestart(now, now - 1_000, null, null, now - 30_000, true, null))
+    }
+
+    @Test fun formats() {
+        assertEquals("0 B", Format.bytes(0))
+        assertEquals("999 B", Format.bytes(999))
+        assertEquals("1.4 KB", Format.bytes(1_400))
+        assertEquals("23 MB", Format.bytes(23_000_000))
+        assertEquals("1.2 GB/s", Format.rate(1_200_000_000))
+        assertEquals("0:42", Format.duration(42_000))
+        assertEquals("1:02:33", Format.duration(3_753_000))
+        assertEquals("3 min ago", Format.ago(200_000))
+    }
+
+    @Test fun placesFromCloudflare() {
+        assertEquals("Frankfurt, Germany", Places.describe("DE", "FRA"))
+        assertEquals("Germany", Places.describe("DE", "XYZ"))
+        assertNull(Places.describe(null, null))
+    }
+
+    @Test fun ukrainianAppsAreSuggested() {
+        assertTrue(BypassHints.ukrainian("com.ftband.mono"))
+        assertTrue(BypassHints.ukrainian("ua.gov.diia.app"))
+        assertTrue(BypassHints.ukrainian("com.example.ua.bank"))
+        assertFalse(BypassHints.ukrainian("com.google.android.youtube"))
+    }
+
+    @Test fun oneStatusFromPhaseAndCheck() {
+        assertEquals(Status.Kind.PROTECTED, Status.of(Vpn.Phase.ON, Health.State.PROTECTED))
+        assertEquals(Status.Kind.CHECKING, Status.of(Vpn.Phase.ON, Health.State.IDLE))
+        assertEquals(Status.Kind.OFF, Status.of(Vpn.Phase.OFF, Health.State.PROTECTED))
+        assertEquals(Status.Kind.SETUP, Status.of(Vpn.Phase.NO_PROFILE, Health.State.IDLE))
+    }
+}
