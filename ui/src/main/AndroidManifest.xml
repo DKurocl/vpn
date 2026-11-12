@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Fingerprint before the profile (private key) is exported or replaced. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Pause countdown (a Live Update) and "VPN is off" heads-up; asked once, on first connect. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- A pause ends on time. Sideloaded personal app, so the install-time permission is fine. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- "Apps that skip the VPN" lists the apps with a launcher icon. -->
     <queries>
@@ -51,6 +56,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
 
+        <receiver android:name=".PauseReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

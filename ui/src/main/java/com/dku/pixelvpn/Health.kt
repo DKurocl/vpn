@@ -39,6 +39,8 @@ object Health {
         val ipv6: String? = null,
         val latencyMs: Long? = null,
         val message: String? = null,
+        /** This Wi-Fi wants a sign-in page first (hotels, stations): pausing lets Android show it. */
+        val portal: Boolean = false,
         val at: Long = 0,
     )
 
@@ -104,10 +106,15 @@ object Health {
         val caps = cm.getNetworkCapabilities(network)
         if (network == null || caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) {
             val portal = cm.allNetworksCaps().any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
-            return Check(State.PROBLEM, transport, message = if (portal) "Sign in to this Wi-Fi network first." else "Android hasn't routed traffic into the VPN yet.")
+            return Check(State.PROBLEM, transport, portal = portal,
+                message = if (portal) "This Wi-Fi wants you to sign in first." else "Android hasn't routed traffic into the VPN yet.")
         }
         val dns = listOf("one.one.one.one", "api.ipify.org").any { host -> runCatching { network.getAllByName(host).isNotEmpty() }.getOrDefault(false) }
-        if (!dns) return Check(State.PROBLEM, transport, dns = false, message = "DNS doesn't answer through the VPN.")
+        if (!dns) {
+            val portal = cm.allNetworksCaps().any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
+            return Check(State.PROBLEM, transport, dns = false, portal = portal,
+                message = if (portal) "This Wi-Fi wants you to sign in first." else "DNS doesn't answer through the VPN.")
+        }
 
         val trace = fetch(network, "https://one.one.one.one/cdn-cgi/trace")?.lineSequence()
             ?.mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1].trim() } }?.toMap().orEmpty()
@@ -170,13 +177,14 @@ object Health {
 
 /** What the app shows as its one status: tunnel phase and the check together. Pure, unit-tested. */
 object Status {
-    enum class Kind { SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, DISCONNECTING }
+    enum class Kind { SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, DISCONNECTING, PAUSED }
 
     fun of(phase: Vpn.Phase, check: Health.State): Kind = when (phase) {
         Vpn.Phase.NO_PROFILE -> Kind.SETUP
         Vpn.Phase.OFF -> Kind.OFF
         Vpn.Phase.CONNECTING -> Kind.CONNECTING
         Vpn.Phase.DISCONNECTING -> Kind.DISCONNECTING
+        Vpn.Phase.PAUSED -> Kind.PAUSED
         Vpn.Phase.ON -> when (check) {
             Health.State.PROTECTED -> Kind.PROTECTED
             Health.State.PROBLEM -> Kind.PROBLEM
@@ -192,6 +200,7 @@ object Status {
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
         Kind.DISCONNECTING -> "Disconnecting…"
+        Kind.PAUSED -> "Paused"
     }
 
     /** Short form for the Quick Settings tile and the small widget. */
@@ -203,6 +212,7 @@ object Status {
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Check"
         Kind.DISCONNECTING -> "Off"
+        Kind.PAUSED -> "Paused"
     }
 
     val Kind.on get() = this == Kind.PROTECTED || this == Kind.CHECKING || this == Kind.PROBLEM

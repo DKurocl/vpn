@@ -94,6 +94,20 @@ object Usage {
         val d = Instant.ofEpochMilli(epochMs).atZone(zone)
         return "%04d%02d".format(Locale.ROOT, d.year, d.monthValue)
     }
+
+    fun dayKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val d = Instant.ofEpochMilli(epochMs).atZone(zone)
+        return "%04d%02d%02d".format(Locale.ROOT, d.year, d.monthValue, d.dayOfMonth)
+    }
+
+    /** The last [n] days' keys, oldest first, today last. */
+    fun lastDays(now: Long, n: Int, zone: ZoneId = ZoneId.systemDefault()): List<String> {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return (n - 1 downTo 0).map { back ->
+            val d = today.minusDays(back.toLong())
+            "%04d%02d%02d".format(Locale.ROOT, d.year, d.monthValue, d.dayOfMonth)
+        }
+    }
 }
 
 /**
@@ -177,4 +191,22 @@ object BypassHints {
     private val KNOWN = setOf("com.ftband.mono", "ua.privatbank.ap24", "ua.gov.diia.app")
 
     fun ukrainian(pkg: String) = pkg in KNOWN || pkg.startsWith("ua.") || ".ua." in pkg
+}
+
+/**
+ * Ports to try when a network blocks the profile's own one: the same server, then UDP 443 (what
+ * HTTPS/QUIC uses, almost never blocked) and 53 (DNS). The server forwards both to WireGuard
+ * (server/alt-ports.sh).
+ */
+object Ports {
+    val FALLBACKS = listOf(443, 53)
+
+    fun ladder(profilePort: Int) = (listOf(profilePort) + FALLBACKS).distinct()
+
+    /** The port to try after [current], or null when every one has been tried. */
+    fun next(profilePort: Int, current: Int): Int? {
+        val l = ladder(profilePort)
+        val i = l.indexOf(current)
+        return if (i < 0) l.first() else l.getOrNull(i + 1)
+    }
 }

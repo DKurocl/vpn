@@ -39,6 +39,12 @@ data class HomeState(
     val monthBytes: Long = 0,
     val error: String? = null,
     val now: Long = System.currentTimeMillis(),
+    /** When a pause ends (wall clock), 0 when not paused. */
+    val pauseUntil: Long = 0,
+    /** Traffic of the last 30 days, oldest first. */
+    val days: List<Long> = emptyList(),
+    /** A fallback port in use because this kind of network blocked the profile's own. */
+    val port: Int? = null,
 )
 
 @Composable
@@ -46,6 +52,7 @@ fun HomeScreen(
     s: HomeState,
     onToggle: () -> Unit = {}, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
     onDetails: () -> Unit = {}, onRetry: () -> Unit = {}, onDismissError: () -> Unit = {},
+    onPause: (Int) -> Unit = {}, onResume: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     Scaffold(containerColor = Surfaces.page) { insets ->
@@ -74,6 +81,20 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(24.dp))
 
+            if (s.kind == Status.Kind.PROBLEM && s.check.portal) {
+                // Hotels and stations: their sign-in page cannot open through the tunnel.
+                Surface(shape = RoundedCornerShape(24.dp), color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+                        Text("Pause the VPN for 5 minutes so Android can show this Wi-Fi's sign-in page. It comes back by itself.",
+                            style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer)
+                        TextButton(onClick = { onPause(5) }, modifier = Modifier.align(Alignment.End)) {
+                            Text("Pause to sign in", color = cs.onTertiaryContainer)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
             s.error?.let { message ->
                 Surface(shape = RoundedCornerShape(24.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
@@ -101,7 +122,18 @@ fun HomeScreen(
             }
 
             AnimatedVisibility(s.kind.on, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                LiveCard(s, onDetails)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LiveCard(s, onDetails)
+                    Spacer(Modifier.height(16.dp))
+                    PauseButton(onPause)
+                }
+            }
+            AnimatedVisibility(s.kind == Status.Kind.PAUSED, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                FilledTonalButton(onClick = onResume, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                    AppIcon(Glyph.PLAY, color = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Resume now")
+                }
             }
             AnimatedVisibility(s.kind == Status.Kind.OFF, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 MonthCard(s.monthBytes, onDetails)
@@ -119,6 +151,26 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
     Status.Kind.CHECKING -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ").ifEmpty { "Checking the route…" }
     Status.Kind.PROTECTED -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ")
     Status.Kind.PROBLEM -> s.check.message ?: "Check the connection."
+    Status.Kind.PAUSED -> "Back on at ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.pauseUntil))}"
+}
+
+/** "Pause" with the three lengths, in Material's expressive menu. */
+@Composable
+private fun PauseButton(onPause: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalButton(onClick = { open = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+            AppIcon(Glyph.PAUSE, color = LocalContentColor.current)
+            Spacer(Modifier.width(8.dp))
+            Text("Pause")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(20.dp)) {
+            listOf(5 to "5 minutes", 15 to "15 minutes", 60 to "1 hour").forEach { (m, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPause(m) },
+                    leadingIcon = { AppIcon(Glyph.TIMER, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            }
+        }
+    }
 }
 
 /** Live numbers under the shield; tapping opens Connection, which grows out of this card. */

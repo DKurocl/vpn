@@ -9,6 +9,7 @@ import android.net.VpnService
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
+import com.wireguard.config.InetEndpoint
 import com.wireguard.config.InetNetwork
 import com.wireguard.config.Interface
 import com.wireguard.config.Peer
@@ -35,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @SuppressLint("StaticFieldLeak") // only the application context is kept
 object Vpn {
-    enum class Phase { NO_PROFILE, OFF, CONNECTING, ON, DISCONNECTING }
+    enum class Phase { NO_PROFILE, OFF, CONNECTING, ON, DISCONNECTING, PAUSED }
 
     /** Counters while the tunnel is up. Rates are per second over the last reading. */
     data class Live(
@@ -77,6 +78,7 @@ object Vpn {
                 Prefs.setWantUp(app, false)
                 _phase.value = Phase.OFF
                 stopped()
+                Notices.dropped(app, "Android turned it off, or another VPN app took over.")
             }
         }
     }
@@ -85,9 +87,21 @@ object Vpn {
         if (::app.isInitialized) return
         app = ctx.applicationContext
         // Android's Always-on VPN (and its boot start) arrives here.
-        GoBackend.setAlwaysOnCallback { scope.launch { note("Always-on VPN started the tunnel"); turn(true) } }
+        GoBackend.setAlwaysOnCallback {
+            scope.launch {
+                // A pause the owner asked for wins until it ends.
+                if (Prefs.pauseUntil(app) > System.currentTimeMillis()) { note("Always-on VPN asked to start; paused"); return@launch }
+                note("Always-on VPN started the tunnel")
+                if (!turn(true)) Notices.dropped(app, _error.value ?: "Couldn't reconnect.")
+            }
+        }
         profile = ProfileStore.load(app)
-        _phase.value = if (profile == null) Phase.NO_PROFILE else Phase.OFF
+        val paused = Prefs.pauseUntil(app)
+        _phase.value = when {
+            profile == null -> Phase.NO_PROFILE
+            paused > System.currentTimeMillis() -> { PauseReceiver.schedule(app, paused); Phase.PAUSED }
+            else -> Phase.OFF
+        }
     }
 
     fun note(line: String) {
@@ -117,6 +131,7 @@ object Vpn {
             val base = profile ?: return@withContext false
             if (on) {
                 if (_phase.value == Phase.ON) return@withContext true
+                endPause()
                 _phase.value = Phase.CONNECTING
                 _error.value = null
                 try {
@@ -125,7 +140,9 @@ object Vpn {
                     Prefs.setWantUp(app, true)
                     _phase.value = Phase.ON
                     note("Connected")
+                    Notices.clearDropped(app)
                     started()
+                    scope.launch { findPort() }
                     true
                 } catch (e: Exception) {
                     _phase.value = Phase.OFF
@@ -134,6 +151,7 @@ object Vpn {
                     false
                 }
             } else {
+                if (_phase.value == Phase.PAUSED) { endPause(); Prefs.setWantUp(app, false); _phase.value = Phase.OFF; return@withContext true }
                 if (_phase.value != Phase.ON && _phase.value != Phase.CONNECTING) return@withContext true
                 _phase.value = Phase.DISCONNECTING
                 stopping = true
@@ -155,18 +173,104 @@ object Vpn {
 
     suspend fun toggle() = turn(_phase.value != Phase.ON && _phase.value != Phase.CONNECTING)
 
+    // ---- pause ------------------------------------------------------------------------------
+
+    /** Off for [minutes], then back on by itself; Android's Always-on waits too. */
+    suspend fun pause(minutes: Int) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (_phase.value != Phase.ON) return@withContext
+            val until = System.currentTimeMillis() + minutes * 60_000L
+            stopping = true
+            try { runCatching { backend.setState(tunnel, Tunnel.State.DOWN, null) } } finally { stopping = false }
+            Prefs.setPauseUntil(app, until)
+            Prefs.setWantUp(app, true)
+            PauseReceiver.schedule(app, until)
+            Notices.showPause(app, until)
+            _phase.value = Phase.PAUSED
+            note("Paused for $minutes min")
+            stopped()
+        }
+    }
+
+    /** The pause ended (on time, or "Resume now"). */
+    suspend fun resume() {
+        if (_phase.value != Phase.PAUSED && Prefs.pauseUntil(app) == 0L) return
+        endPause()
+        if (_phase.value == Phase.PAUSED) _phase.value = Phase.OFF
+        if (permissionIntent(app) == null && !turn(true)) Notices.dropped(app, _error.value ?: "Couldn't reconnect after the pause.")
+    }
+
+    private fun endPause() {
+        if (Prefs.pauseUntil(app) == 0L) return
+        Prefs.setPauseUntil(app, 0L)
+        PauseReceiver.cancel(app)
+        Notices.hidePause(app)
+    }
+
+    // ---- blocked ports ------------------------------------------------------------------------
+
+    /**
+     * After connecting: no handshake within ten seconds on a working network means this network
+     * blocks the port. Try the fallbacks (443, then 53) and keep the one that answers.
+     */
+    private suspend fun findPort() {
+        val endpoint = profile?.peers?.firstOrNull()?.endpoint?.orElse(null) ?: return
+        val own = endpoint.port
+        var port = Prefs.port(app) ?: own
+        while (_phase.value == Phase.ON) {
+            if (awaitHandshake(10_000)) {
+                if (port != (Prefs.port(app) ?: own)) Prefs.setPort(app, port.takeIf { it != own })
+                if (port != own) note("Connected through port $port")
+                return
+            }
+            if (!networkUsable()) return
+            val next = Ports.next(own, port)
+            if (next == null) {
+                Prefs.setPort(app, null)
+                note("The server didn't answer on any port")
+                _error.value = "Your server isn't answering. This network may block VPNs, or the server is down."
+                return
+            }
+            note("No answer on port $port; trying $next")
+            port = next
+            Prefs.setPort(app, next.takeIf { it != own })
+            lock.withLock { profile?.let { base -> rebuild(base) } }
+            upSince = System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun awaitHandshake(ms: Long): Boolean {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < ms) {
+            val s = runCatching { backend.getStatistics(tunnel) }.getOrNull()
+            val hs = s?.peers()?.mapNotNull { s.peer(it)?.latestHandshakeEpochMillis() }?.maxOrNull() ?: 0L
+            if (hs > 0) return true
+            kotlinx.coroutines.delay(500)
+        }
+        return false
+    }
+
     /** Applies changed settings (local network, apps) to a running tunnel. */
     fun reapply() {
         scope.launch {
             lock.withLock {
                 val base = profile ?: return@withLock
                 if (_phase.value != Phase.ON) return@withLock
-                runCatching { backend.setState(tunnel, Tunnel.State.UP, effective(base)) }
+                rebuild(base)
                     .onSuccess { note("Settings applied") }
                     .onFailure { _error.value = Errors.describe(it); note("Applying settings failed: ${it.message}") }
                 Health.check()
             }
         }
+    }
+
+    /**
+     * Restarts the running tunnel with a new config. GoBackend takes it down and up again; that
+     * down must not read as Android revoking the VPN.
+     */
+    private fun rebuild(base: Config): Result<Unit> {
+        stopping = true
+        return try { runCatching { backend.setState(tunnel, Tunnel.State.UP, effective(base)); Unit } } finally { stopping = false }
     }
 
     /** Rebuilds the tunnel from scratch (watchdog). */
@@ -177,7 +281,7 @@ object Vpn {
         try {
             runCatching { backend.setState(tunnel, Tunnel.State.DOWN, null) }
             runCatching { backend.setState(tunnel, Tunnel.State.UP, effective(base)) }
-                .onFailure { note("Reconnect failed: ${it.message}") }
+                .onFailure { note("Reconnect failed: ${it.message}"); Notices.dropped(app, "The connection stalled and reconnecting failed.") }
         } finally {
             stopping = false
         }
@@ -202,7 +306,8 @@ object Vpn {
         val peers = base.peers.map { p ->
             val b = Peer.Builder().setPublicKey(p.publicKey)
             p.preSharedKey.ifPresent { b.setPreSharedKey(it) }
-            p.endpoint.ifPresent { b.setEndpoint(it) }
+            // A fallback port that got through this kind of network last time.
+            p.endpoint.ifPresent { e -> b.setEndpoint(Prefs.port(app)?.let { InetEndpoint.parse("${e.host}:$it") } ?: e) }
             p.persistentKeepalive.ifPresent { b.setPersistentKeepalive(it) }
             val routes = Routes.allowed(p.allowedIps.map { it.toString() }, lan, dns.mapNotNull { it.hostAddress })
             b.addAllowedIps(routes.map(InetNetwork::parse)).build()
@@ -245,7 +350,7 @@ object Vpn {
                 val now = System.currentTimeMillis()
                 val reading = Rates.Reading(stats.totalRx(), stats.totalTx(), now)
                 val (rxRate, txRate) = Rates.between(prev, reading)
-                Prefs.addUsage(app, Usage.monthKey(now), Rates.added(prev, reading))
+                Prefs.addUsage(app, now, Rates.added(prev, reading))
                 if (prev == null || reading.rx > prev.rx) lastRxAt = now
                 if (prev != null && reading.tx > prev.tx) lastTxAt = now
                 val handshake = stats.peers().mapNotNull { stats.peer(it)?.latestHandshakeEpochMillis() }.maxOrNull()?.takeIf { it > 0 }

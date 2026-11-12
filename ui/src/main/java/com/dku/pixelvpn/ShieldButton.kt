@@ -59,6 +59,7 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
         Status.Kind.PROTECTED, Status.Kind.CHECKING -> MaterialShapes.Cookie12Sided
         Status.Kind.PROBLEM -> MaterialShapes.Cookie4Sided
         Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> MaterialShapes.SoftBurst
+        Status.Kind.PAUSED -> MaterialShapes.Cookie6Sided
         else -> MaterialShapes.Circle
     }
     val busy = kind == Status.Kind.CONNECTING || kind == Status.Kind.DISCONNECTING
@@ -67,6 +68,7 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
             Status.Kind.PROTECTED, Status.Kind.CHECKING -> cs.primary
             Status.Kind.PROBLEM -> cs.errorContainer
             Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.secondaryContainer
+            Status.Kind.PAUSED -> cs.tertiaryContainer
             else -> cs.surfaceContainerHighest
         },
         MaterialTheme.motionScheme.slowEffectsSpec(), label = "fill",
@@ -76,6 +78,7 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
             Status.Kind.PROTECTED, Status.Kind.CHECKING -> cs.onPrimary
             Status.Kind.PROBLEM -> cs.onErrorContainer
             Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.onSecondaryContainer
+            Status.Kind.PAUSED -> cs.onTertiaryContainer
             else -> cs.onSurfaceVariant
         },
         MaterialTheme.motionScheme.slowEffectsSpec(), label = "content",
@@ -160,6 +163,7 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
             val glyph = when (kind) {
                 Status.Kind.PROTECTED, Status.Kind.CHECKING -> Glyph.VERIFIED
                 Status.Kind.PROBLEM -> Glyph.WARNING
+                Status.Kind.PAUSED -> Glyph.PAUSE
                 else -> Glyph.POWER
             }
             AppIcon(glyph, Modifier.size(64.dp), color = content)

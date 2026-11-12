@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     BACK, CHECK, SETTINGS, SHIELD, VERIFIED, APPS, LAN, ALWAYS_ON, LOCK, PROFILE, EXPORT, IMPORT, TILE, WIDGET,
     HAPTICS, LOG, IP, LOCATION, DNS, IPV6, HANDSHAKE, LATENCY, DOWN, UP, DATA, TIMER, REFRESH, COPY, SEARCH,
-    WIFI, CELLULAR, SERVER, WARNING, INFO, POWER,
+    WIFI, CELLULAR, SERVER, WARNING, INFO, POWER, PAUSE, PLAY, PORT,
 }
 
 @Composable
@@ -56,6 +56,9 @@ fun AppIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = Material
         Glyph.WARNING -> Icons.Rounded.Warning
         Glyph.INFO -> Icons.Rounded.Info
         Glyph.POWER -> Icons.Rounded.PowerSettingsNew
+        Glyph.PAUSE -> Icons.Rounded.Pause
+        Glyph.PLAY -> Icons.Rounded.PlayArrow
+        Glyph.PORT -> Icons.Rounded.SettingsEthernet
     }
     Icon(vector, contentDescription = null, modifier = modifier.size(24.dp), tint = color)
 }

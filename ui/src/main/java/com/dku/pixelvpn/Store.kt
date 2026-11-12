@@ -26,14 +26,29 @@ object Prefs {
     fun bypass(ctx: Context): Set<String> = p(ctx).getStringSet("bypass", emptySet())!!.toSet()
     fun setBypass(ctx: Context, v: Set<String>) = p(ctx).edit().putStringSet("bypass", v).apply()
 
+    fun askedNotifications(ctx: Context) = p(ctx).getBoolean("asked_notifications", false)
+    fun setAskedNotifications(ctx: Context) = p(ctx).edit().putBoolean("asked_notifications", true).apply()
+
     fun haptics(ctx: Context) = p(ctx).getBoolean("haptics", true)
     fun setHaptics(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("haptics", v).apply()
 
     fun usage(ctx: Context, month: String) = p(ctx).getLong("usage_$month", 0L)
-    fun addUsage(ctx: Context, month: String, bytes: Long) {
+    fun usageDay(ctx: Context, day: String) = p(ctx).getLong("day_$day", 0L)
+    /** Adds traffic to this month's and today's totals. */
+    fun addUsage(ctx: Context, now: Long, bytes: Long) {
         if (bytes <= 0) return
-        p(ctx).edit().putLong("usage_$month", usage(ctx, month) + bytes).apply()
+        val month = Usage.monthKey(now)
+        val day = Usage.dayKey(now)
+        p(ctx).edit().putLong("usage_$month", usage(ctx, month) + bytes).putLong("day_$day", usageDay(ctx, day) + bytes).apply()
     }
+
+    /** Until when the VPN is paused (wall clock), 0 when it is not. */
+    fun pauseUntil(ctx: Context) = p(ctx).getLong("pause_until", 0L)
+    fun setPauseUntil(ctx: Context, at: Long) = p(ctx).edit().putLong("pause_until", at).apply()
+
+    /** The fallback port that last worked, or null for the profile's own. */
+    fun port(ctx: Context) = p(ctx).getInt("port", 0).takeIf { it > 0 }
+    fun setPort(ctx: Context, port: Int?) = p(ctx).edit().putInt("port", port ?: 0).apply()
 
     fun lastRestart(ctx: Context) = p(ctx).getLong("last_restart", 0L).takeIf { it > 0 }
     fun setLastRestart(ctx: Context, at: Long) = p(ctx).edit().putLong("last_restart", at).apply()

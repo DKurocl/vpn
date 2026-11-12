@@ -113,4 +113,22 @@ class LogicTest {
         assertEquals(Status.Kind.OFF, Status.of(Vpn.Phase.OFF, Health.State.PROTECTED))
         assertEquals(Status.Kind.SETUP, Status.of(Vpn.Phase.NO_PROFILE, Health.State.IDLE))
     }
+
+    @Test fun lastThirtyDaysEndToday() {
+        val kyiv = ZoneId.of("Europe/Kyiv")
+        val days = Usage.lastDays(1_794_484_800_000L, 30, kyiv)
+        assertEquals(30, days.size)
+        assertEquals("20261112", days.last())
+        assertEquals("20261014", days.first())
+        assertEquals("20261112", Usage.dayKey(1_794_484_800_000L, kyiv))
+    }
+
+    @Test fun portsFallBackTo443Then53ThenGiveUp() {
+        assertEquals(listOf(51820, 443, 53), Ports.ladder(51820))
+        assertEquals(443, Ports.next(51820, 51820))
+        assertEquals(53, Ports.next(51820, 443))
+        assertNull(Ports.next(51820, 53))
+        // A profile already on 443 does not try it twice.
+        assertEquals(listOf(443, 53), Ports.ladder(443))
+    }
 }
