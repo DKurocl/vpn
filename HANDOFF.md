@@ -43,10 +43,11 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   go, a pause breathes out, a failure knocks twice, a tap on the shield ticks. Shaped with Android
   16 envelope effects on the Pixel; three takes per cue in Settings › Vibrations. Protected is
   felt once per connection, not on later route re-checks.
-- Opening (`Intro.kt`), once per cold start, 1.35 s, tap skips: the splash shows the launcher
-  shield; it comes alive in place (light, glassy bevel, a spring up), its check is taken back and
-  drawn again with a glow, a sheen and a halo; then it flies into Home's button, which springs in
-  as it lands, and the page comes in last.
+- Opening (`Intro.kt`, `docs/icon/splash.py`), as Google's apps do it, played off the launcher
+  icon itself: Android shows the icon in its white circle and plays its gesture (650 ms: the check
+  is taken back and drawn again, the shield breathes, one teal ring goes out). Then that circle
+  comes down onto Home's button on the emphasized curve while the splash dissolves; the button
+  springs in as it lands and the page fades up. Fresh starts only; nothing is drawn over the app.
 
 ## Still to try on the phone
 

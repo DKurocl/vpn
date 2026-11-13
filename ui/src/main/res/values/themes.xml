@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The page color from the first frame, and the shield drawing itself in on the splash. -->
+    <!-- The page color from the first frame; the launcher icon, animated, on the splash. -->
     <style name="Theme.Vpn" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/system_neutral1_50</item>
         <item name="android:windowSplashScreenBackground">@android:color/system_neutral1_50</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <!-- The launcher icon itself, in its circle, animated for a moment (docs/icon/splash.py). -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+        <item name="android:windowSplashScreenAnimationDuration">650</item>
     </style>
 </resources>
