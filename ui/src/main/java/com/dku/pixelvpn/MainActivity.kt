@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG }
+private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG, VIBRATIONS }
 
 class MainActivity : ComponentActivity() {
     /** From a launcher shortcut or the widget: "on" or "off". */
@@ -50,6 +50,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fresh start opens with the shield coming alive (Intro); a recreated activity has no splash.
+        if (savedInstanceState == null) Intro.prepare()
+        Intro.install(this)
         enableEdgeToEdge()
         shortcut.value = intent?.getStringExtra(EXTRA_TURN)
         setContent { AppTheme { Root(shortcut.value) { shortcut.value = null } } }
@@ -92,11 +95,19 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         days = Usage.lastDays(t, 30).map { Prefs.usageDay(ctx, it) }
     }
 
-    // Felt, not only seen: a pulse when protection is confirmed, a buzz when it fails.
+    // Felt, not only seen: each change of state has its own cue (Haptics).
+    // "Protected" is felt once per connection, not on every later re-check of the route.
     var lastKind by remember { mutableStateOf(kind) }
+    var sealed by remember { mutableStateOf(kind == Status.Kind.PROTECTED) }
     LaunchedEffect(kind) {
-        if (kind == Status.Kind.PROTECTED && lastKind != Status.Kind.PROTECTED) Haptics.confirm(view)
-        if (kind == Status.Kind.PROBLEM && lastKind != Status.Kind.PROBLEM) Haptics.reject(view)
+        if (!kind.on) sealed = false
+        if (kind != lastKind) when (kind) {
+            Status.Kind.PROTECTED -> if (!sealed) { sealed = true; Haptics.cue(ctx, Haptics.Cue.PROTECTED) }
+            Status.Kind.PROBLEM -> Haptics.cue(ctx, Haptics.Cue.REJECT)
+            Status.Kind.PAUSED -> Haptics.cue(ctx, Haptics.Cue.PAUSED)
+            Status.Kind.OFF -> if (lastKind.on || lastKind == Status.Kind.DISCONNECTING) Haptics.cue(ctx, Haptics.Cue.OFF)
+            else -> {}
+        }
         lastKind = kind
     }
 
@@ -118,7 +129,7 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     fun turn(on: Boolean) {
-        Haptics.tick(view)
+        Haptics.cue(ctx, Haptics.Cue.TAP)
         if (on) askNotificationsOnce()
         if (!on) { scope.launch { Vpn.turn(false) }; return }
         val ask = Vpn.permissionIntent(ctx)
@@ -170,7 +181,7 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                         home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
                         onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
                         onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
-                        onPause = { m -> Haptics.tick(view); askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
+                        onPause = { m -> Haptics.cue(ctx, Haptics.Cue.TAP); askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
                         onResume = { turn(true) },
                     )
                     Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
@@ -194,8 +205,15 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                         },
                         onWidget = { AppWidgetManager.getInstance(ctx).requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null) },
                         onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
-                        onLog = { open(Page.LOG) },
+                        onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },
                     )
+                    Page.VIBRATIONS -> {
+                        var takes by remember { mutableStateOf(Haptics.Cue.entries.associateWith { Prefs.hapticTake(ctx, it.name) }) }
+                        VibrationsContent(takes, remember { Haptics.shaped(ctx) }, onBack = ::back) { cue, take ->
+                            Prefs.setHapticTake(ctx, cue.name, take); takes = takes + (cue to take)
+                            Haptics.play(ctx, cue, Haptics.takes.getValue(cue)[take])
+                        }
+                    }
                     Page.APPS -> {
                         LaunchedEffect(Unit) { if (apps == null) apps = withContext(Dispatchers.IO) { launchableApps(ctx) } }
                         AppsPage(apps, bypass, ::back) { pkg, on ->
@@ -210,6 +228,7 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+            IntroOverlay()
         }
     }
 }

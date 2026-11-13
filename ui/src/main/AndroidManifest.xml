@@ -3,6 +3,7 @@
     android:installLocation="internalOnly">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Brings the tunnel back after a restart when Always-on VPN is off. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

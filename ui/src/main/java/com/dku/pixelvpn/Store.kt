@@ -31,6 +31,9 @@ object Prefs {
 
     fun haptics(ctx: Context) = p(ctx).getBoolean("haptics", true)
     fun setHaptics(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("haptics", v).apply()
+    /** Which take of a haptic cue the owner chose (Haptics.Cue name), 0 by default. */
+    fun hapticTake(ctx: Context, cue: String) = p(ctx).getInt("haptic_$cue", 0)
+    fun setHapticTake(ctx: Context, cue: String, take: Int) = p(ctx).edit().putInt("haptic_$cue", take).apply()
 
     fun usage(ctx: Context, month: String) = p(ctx).getLong("usage_$month", 0L)
     fun usageDay(ctx: Context, day: String) = p(ctx).getLong("day_$day", 0L)

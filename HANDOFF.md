@@ -31,6 +31,23 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   a speed test or other tools (owner: keep the VPN simple). Next: AmneziaWG obfuscation as the last
   automatic step, for networks that recognise WireGuard itself (needs the native library built from source).
 
+## 1.2: same craft as Earbuds
+
+- Icons: Material Symbols Rounded from the variable font (`res/font/material_symbols.ttf`, subset);
+  `AppIcon` animates fill and weight (the shield's check fills in when protected, thickens under
+  the finger). `material-icons-extended` is gone.
+- Type: Google Sans Flex bundled (`res/font/google_sans_flex.ttf`, OFL) with opsz and ROND axes.
+- Numbers on Home roll digit by digit with tabular figures; page motion uses Android's emphasized
+  curve (`EmphasizedEasing`, pure Kotlin so renders work).
+- Haptics (`Haptics.kt`): one vocabulary. Protected is a seal (deep press, then a click), off lets
+  go, a pause breathes out, a failure knocks twice, a tap on the shield ticks. Shaped with Android
+  16 envelope effects on the Pixel; three takes per cue in Settings › Vibrations. Protected is
+  felt once per connection, not on later route re-checks.
+- Opening (`Intro.kt`), once per cold start, 1.35 s, tap skips: the splash shows the launcher
+  shield; it comes alive in place (light, glassy bevel, a spring up), its check is taken back and
+  drawn again with a glow, a sheen and a halo; then it flies into Home's button, which springs in
+  as it lands, and the page comes in last.
+
 ## Still to try on the phone
 
 Wi-Fi → mobile data → Wi-Fi with the screen locked; a reboot with Always-on; Gemini picking up the functions.

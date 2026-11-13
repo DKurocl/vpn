@@ -2,6 +2,9 @@
 
 package com.dku.pixelvpn
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -145,9 +148,14 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
             if (busy) { ringAt(wave.value, 0.5f); ringAt((wave.value + 0.5f) % 1f, 0.5f) }
             if (kind == Status.Kind.PROTECTED) ringAt(confirm.value, 0.8f)
         }
+        // On a fresh start the button springs in as the opening's shield lands on it (Intro).
+        val arrive by animateFloatAsState(if (Intro.landed) 1f else 0f, spring(0.5f, Spring.StiffnessMediumLow), label = "arrive")
         Box(
             // The shape itself is the button: TalkBack reads "VPN, Protected, double-tap to disconnect".
-            Modifier.size(size).scale(scale)
+            Modifier.size(size)
+                .onGloballyPositioned { Intro.target = it.boundsInRoot() }
+                .graphicsLayer { alpha = arrive.coerceIn(0f, 1f); val k = 0.7f + 0.3f * arrive; scaleX = k; scaleY = k }
+                .scale(scale)
                 .clickable(
                     interactionSource = press, indication = null, role = Role.Button,
                     onClickLabel = when (kind) {
@@ -177,7 +185,8 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
                 Status.Kind.PAUSED -> Glyph.PAUSE
                 else -> Glyph.POWER
             }
-            AppIcon(glyph, Modifier.size(64.dp), color = content)
+            // Protected, the check fills in with a pop; a press thickens it at once.
+            AppIcon(glyph, Modifier.size(64.dp), color = content, filled = kind == Status.Kind.PROTECTED, bold = pressed)
         }
     }
 }
