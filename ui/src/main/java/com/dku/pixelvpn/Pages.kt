@@ -2,6 +2,10 @@
 
 package com.dku.pixelvpn
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -190,6 +194,7 @@ fun SettingsPage(
     onAllowLan: (Boolean) -> Unit = {}, onApps: () -> Unit = {},
     onAndroidVpn: () -> Unit = {}, onReplace: () -> Unit = {}, onExport: () -> Unit = {},
     onTile: () -> Unit = {}, onWidget: () -> Unit = {}, onHaptics: (Boolean) -> Unit = {}, onLog: () -> Unit = {},
+    onVibrations: () -> Unit = {},
 ) {
     PageScaffold("Settings", onBack) {
         ListGroup("Protection") {
@@ -227,6 +232,7 @@ fun SettingsPage(
         }
         ListGroup("App") {
             item { SwitchRow(it, Glyph.HAPTICS, "Haptics", "A tap when you switch, a pulse when protected", s.haptics, onChange = onHaptics) }
+            if (s.haptics) item { NavRow(it, Glyph.TUNE, "Vibrations", "How each change feels: try and choose", onClick = onVibrations) }
             item { NavRow(it, Glyph.LOG, "Diagnostics", "What the VPN did, to copy", onClick = onLog) }
             item { InfoRow(it, Glyph.INFO, "Version", s.version) }
         }
@@ -293,6 +299,51 @@ fun LogPage(lines: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onClear
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.padding(20.dp),
             )
+        }
+    }
+}
+
+// ---- Vibrations -----------------------------------------------------------------------------
+
+/**
+ * The haptics lab: every cue with its three takes. Tapping a take plays it and makes it the one
+ * used everywhere. [shaped] says whether this phone plays the shaped (envelope) versions.
+ */
+@Composable
+fun VibrationsContent(chosen: Map<Haptics.Cue, Int>, shaped: Boolean, onBack: () -> Unit = {}, onTry: (Haptics.Cue, Int) -> Unit = { _, _ -> }) {
+    val cs = MaterialTheme.colorScheme
+    PageScaffold("Vibrations", onBack) {
+        Text(
+            if (shaped) "Shaped for this phone's vibration motor. Tap a take to feel it; the last one you tap is used."
+            else "Tap a take to feel it; the last one you tap is used.",
+            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Haptics.Cue.entries.forEach { cue ->
+            ListGroup(cue.title) {
+                item { shape ->
+                    Surface(shape = shape.shape, color = Surfaces.card, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(cue.meaning, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                            val takes = Haptics.takes.getValue(cue)
+                            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                                takes.forEachIndexed { i, take ->
+                                    ToggleButton(
+                                        checked = chosen[cue] == i, onCheckedChange = { onTry(cue, i) },
+                                        shapes = when (i) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            takes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        colors = ToggleButtonDefaults.colors(containerColor = cs.surfaceContainerHighest),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton; selected = chosen[cue] == i },
+                                    ) { Text(take.name, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

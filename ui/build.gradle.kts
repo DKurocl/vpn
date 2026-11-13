@@ -20,7 +20,7 @@ android {
         targetSdk = 37
         // CI run numbers only grow, so every CI build installs over the previous one.
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.plus(100) ?: 4
-        versionName = "1.1.0"
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The Pixel (arm64) and the CI emulator (x86_64); WireGuard ships a native library per ABI.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -63,7 +63,6 @@ dependencies {
     implementation("com.wireguard.android:tunnel:1.0.20260102")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3:1.5.0-rc01")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.graphics:graphics-shapes:1.1.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")

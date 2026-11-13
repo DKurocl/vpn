@@ -2,6 +2,10 @@
 
 package com.dku.pixelvpn
 
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -61,13 +65,13 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onSettings, modifier = Modifier.semantics { contentDescription = "Settings" }) { AppIcon(Glyph.SETTINGS) }
+                IconButton(onClick = onSettings, modifier = Modifier.introFade().semantics { contentDescription = "Settings" }) { AppIcon(Glyph.SETTINGS) }
             }
             Spacer(Modifier.height(40.dp))
             ShieldButton(s.kind, onClick = if (s.kind == Status.Kind.SETUP) onImport else onToggle)
             Spacer(Modifier.height(4.dp))
             AnimatedContent(
-                Status.headline(s.kind),
+                Status.headline(s.kind), modifier = Modifier.introFade(),
                 transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
                 label = "headline",
             ) { text ->
@@ -77,7 +81,7 @@ fun HomeScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 subtitle(s), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp).introFade(),
             )
             Spacer(Modifier.height(24.dp))
 
@@ -121,7 +125,7 @@ fun HomeScreen(
                 )
             }
 
-            AnimatedVisibility(s.kind.on, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(s.kind.on, Modifier.introFade(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     LiveCard(s, onDetails)
                     Spacer(Modifier.height(16.dp))
@@ -135,7 +139,7 @@ fun HomeScreen(
                     Text("Resume now")
                 }
             }
-            AnimatedVisibility(s.kind == Status.Kind.OFF, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(s.kind == Status.Kind.OFF, Modifier.introFade(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 MonthCard(s.monthBytes, onDetails)
             }
             Spacer(Modifier.height(24.dp))
@@ -225,15 +229,49 @@ private fun Stat(glyph: Glyph, label: String, value: String, modifier: Modifier)
     }
 }
 
+/**
+ * Text whose digits roll when they change, each on its own: up when the digit grows, down when
+ * it falls, with Material's fast spatial spring. Digits are tabular, so nothing beside them moves.
+ * At the largest font sizes the whole line scales down to fit its width instead of being cut.
+ */
 @Composable
-fun RollingText(value: String, style: androidx.compose.ui.text.TextStyle) {
-    AnimatedContent(
-        value,
-        transitionSpec = {
-            (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) using SizeTransform(clip = false)
+fun RollingText(
+    text: String, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+) {
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val base = style.copy(fontFeatureSettings = "tnum", color = if (color.isSpecified) color else style.color)
+    // No BoxWithConstraints: this sits in rows sized by intrinsics. A layout modifier scales the
+    // finished line down when it is wider than its space.
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = text }.layout { measurable, constraints ->
+            val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
+            val scale = if (constraints.hasBoundedWidth && p.width > constraints.maxWidth) constraints.maxWidth.toFloat() / p.width else 1f
+            val w = (p.width * scale).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+            layout(w, (p.height * scale).toInt()) {
+                p.placeWithLayer(0, 0) { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
+            }
         },
-        label = "rolling",
-    ) { Text(it, style = style, maxLines = 1, autoSize = fitText(style)) }
+    ) {
+            text.forEachIndexed { i, ch ->
+                // Keyed from the right, so units stay units when the number gains a digit.
+                key(text.length - i) {
+                    androidx.compose.animation.AnimatedContent(
+                        ch,
+                        transitionSpec = {
+                            val digits = initialState.isDigit() && targetState.isDigit()
+                            val up = targetState > initialState
+                            if (!digits) androidx.compose.animation.fadeIn(effects) togetherWith androidx.compose.animation.fadeOut(effects)
+                            else (androidx.compose.animation.slideInVertically(spatial) { h -> if (up) h else -h } + androidx.compose.animation.fadeIn(effects)) togetherWith
+                                (androidx.compose.animation.slideOutVertically(spatial) { h -> if (up) -h else h } + androidx.compose.animation.fadeOut(effects)) using
+                                androidx.compose.animation.SizeTransform(clip = true)
+                        },
+                        label = "digit",
+                    ) { c -> Text(c.toString(), style = base, maxLines = 1, softWrap = false) }
+                }
+            }
+    }
 }
 
 /** At the largest font sizes a one-line label shrinks to fit instead of being cut. */
