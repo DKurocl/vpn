@@ -228,7 +228,6 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
-            IntroOverlay()
         }
     }
 }
