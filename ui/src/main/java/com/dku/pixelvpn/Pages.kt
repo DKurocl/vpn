@@ -41,21 +41,21 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
         if (live != null) TrafficGraph(live)
         ListGroup("Protection") {
             item { InfoRow(it, if (c.state == Health.State.PROBLEM) Glyph.WARNING else Glyph.SHIELD, "Status", statusLine(s)) }
-            item { InfoRow(it, Glyph.IP, "Public IP", c.exitIp ?: "—") }
-            item { InfoRow(it, Glyph.LOCATION, "Location", c.place ?: "—") }
+            item { InfoRow(it, Glyph.IP, "Public IP", c.exitIp ?: "\u2014") }
+            item { InfoRow(it, Glyph.LOCATION, "Location", c.place ?: "\u2014") }
             item {
                 InfoRow(it, Glyph.DNS, "DNS", when (c.dns) {
                     false -> "Not answering"
                     true -> "Answers through the VPN"
-                    null -> "—"
+                    null -> "\u2014"
                 })
             }
-            item { InfoRow(it, Glyph.IPV6, "IPv6", c.ipv6 ?: "—") }
-            item { InfoRow(it, Glyph.LATENCY, "Latency", c.latencyMs?.let { ms -> "$ms ms" } ?: "—") }
+            item { InfoRow(it, Glyph.IPV6, "IPv6", c.ipv6 ?: "\u2014") }
+            item { InfoRow(it, Glyph.LATENCY, "Latency", c.latencyMs?.let { ms -> "$ms ms" } ?: "\u2014") }
             s.port?.let { port -> item { InfoRow(it, Glyph.PORT, "Port", "$port: this network blocked the usual one") } }
         }
         if (live != null) ListGroup("This session") {
-            item { InfoRow(it, if (c.transport == "Wi-Fi") Glyph.WIFI else Glyph.CELLULAR, "Network", c.transport ?: "—") }
+            item { InfoRow(it, if (c.transport == "Wi-Fi") Glyph.WIFI else Glyph.CELLULAR, "Network", c.transport ?: "\u2014") }
             item { InfoRow(it, Glyph.TIMER, "Connected for", Format.duration(s.now - live.since)) }
             item { InfoRow(it, Glyph.DOWN, "Downloaded", Format.bytes(live.rx)) }
             item { InfoRow(it, Glyph.UP, "Uploaded", Format.bytes(live.tx)) }
@@ -222,7 +222,7 @@ fun SettingsPage(
             }
         }
         ListGroup("Profile") {
-            item { InfoRow(it, Glyph.SERVER, "Server", s.server ?: "—") }
+            item { InfoRow(it, Glyph.SERVER, "Server", s.server ?: "\u2014") }
             item { NavRow(it, Glyph.IMPORT, "Replace profile", "Import another .conf file", onClick = onReplace) }
             item { NavRow(it, Glyph.EXPORT, "Export profile", "Save the .conf file, after your fingerprint", onClick = onExport) }
         }

@@ -196,7 +196,7 @@ private fun LiveCard(s: HomeState, onDetails: () -> Unit) {
             }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth()) {
-                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "—", Modifier.weight(1f))
+                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "\u2014", Modifier.weight(1f))
                 Stat(Glyph.DATA, "This session", Format.bytes(live.rx + live.tx), Modifier.weight(1f))
                 Stat(Glyph.SERVER, "This month", Format.bytes(s.monthBytes), Modifier.weight(1f))
             }
