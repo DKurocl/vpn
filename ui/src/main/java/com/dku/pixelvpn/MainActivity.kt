@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.dku.pixelvpn.Status.on
 import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,11 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
 
     // A clock for durations and "ago", once a second.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    // Only while the app is on screen: a minimised app has no clock to move.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    }
     var month by remember { mutableLongStateOf(0L) }
     var days by remember { mutableStateOf(emptyList<Long>()) }
     LaunchedEffect(now / 5000, phase) {

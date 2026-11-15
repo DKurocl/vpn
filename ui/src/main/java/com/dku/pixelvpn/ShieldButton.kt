@@ -70,9 +70,11 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
         when (kind) {
             Status.Kind.PROTECTED, Status.Kind.CHECKING -> cs.primary
             Status.Kind.PROBLEM -> cs.errorContainer
-            Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.secondaryContainer
+            // Off, on the way, protected: a tonal colour of the wallpaper's palette growing into the
+            // primary, so the state reads from colour alone. Never neutral grey: off still invites a tap.
+            Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.primaryContainer
             Status.Kind.PAUSED -> cs.tertiaryContainer
-            else -> cs.surfaceContainerHighest
+            else -> cs.secondaryContainer
         },
         MaterialTheme.motionScheme.slowEffectsSpec(), label = "fill",
     )
@@ -80,9 +82,9 @@ fun ShieldButton(kind: Status.Kind, onClick: () -> Unit, modifier: Modifier = Mo
         when (kind) {
             Status.Kind.PROTECTED, Status.Kind.CHECKING -> cs.onPrimary
             Status.Kind.PROBLEM -> cs.onErrorContainer
-            Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.onSecondaryContainer
+            Status.Kind.CONNECTING, Status.Kind.DISCONNECTING -> cs.onPrimaryContainer
             Status.Kind.PAUSED -> cs.onTertiaryContainer
-            else -> cs.onSurfaceVariant
+            else -> cs.onSecondaryContainer
         },
         MaterialTheme.motionScheme.slowEffectsSpec(), label = "content",
     )

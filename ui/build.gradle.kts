@@ -20,7 +20,7 @@ android {
         targetSdk = 37
         // CI run numbers only grow, so every CI build installs over the previous one.
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.plus(100) ?: 4
-        versionName = "1.3.0"
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The Pixel (arm64) and the CI emulator (x86_64); WireGuard ships a native library per ABI.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
