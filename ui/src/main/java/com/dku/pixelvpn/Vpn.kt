@@ -344,13 +344,19 @@ object Vpn {
         var prev: Rates.Reading? = null
         var lastRxAt: Long? = null
         var lastTxAt: Long? = null
-        while (scope.isActive && _phase.value == Phase.ON) {
+        // Traffic is counted in memory and written every few minutes (and when the tunnel stops),
+        // not on every reading: a flash write each second is heat for nothing.
+        var unsaved = 0L
+        var savedAt = System.currentTimeMillis()
+        fun save(now: Long) { if (unsaved > 0) Prefs.addUsage(app, now, unsaved); unsaved = 0; savedAt = now }
+        try { while (scope.isActive && _phase.value == Phase.ON) {
             val stats = runCatching { backend.getStatistics(tunnel) }.getOrNull()
             if (stats != null) {
                 val now = System.currentTimeMillis()
                 val reading = Rates.Reading(stats.totalRx(), stats.totalTx(), now)
                 val (rxRate, txRate) = Rates.between(prev, reading)
-                Prefs.addUsage(app, now, Rates.added(prev, reading))
+                unsaved += Rates.added(prev, reading)
+                if (now - savedAt >= if (watchers.get() > 0) 30_000L else USAGE_SAVE_MS) save(now)
                 if (prev == null || reading.rx > prev.rx) lastRxAt = now
                 if (prev != null && reading.tx > prev.tx) lastTxAt = now
                 val handshake = stats.peers().mapNotNull { stats.peer(it)?.latestHandshakeEpochMillis() }.maxOrNull()?.takeIf { it > 0 }
@@ -365,8 +371,10 @@ object Vpn {
                 }
             }
             delay(if (watchers.get() > 0) 1_000 else 30_000)
-        }
+        } } finally { save(System.currentTimeMillis()) }
     }
+
+    private companion object { const val USAGE_SAVE_MS = 5 * 60_000L }
 
     /** A working network under the tunnel (Wi-Fi or mobile data that Android validated). */
     @Suppress("DEPRECATION") // allNetworks: the only way to see the networks under a VPN
