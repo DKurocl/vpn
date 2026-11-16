@@ -374,7 +374,7 @@ object Vpn {
         } } finally { save(System.currentTimeMillis()) }
     }
 
-    private companion object { const val USAGE_SAVE_MS = 5 * 60_000L }
+    private const val USAGE_SAVE_MS = 5 * 60_000L
 
     /** A working network under the tunnel (Wi-Fi or mobile data that Android validated). */
     @Suppress("DEPRECATION") // allNetworks: the only way to see the networks under a VPN
