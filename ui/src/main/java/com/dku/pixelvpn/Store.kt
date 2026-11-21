@@ -19,6 +19,15 @@ object Prefs {
     fun wantUp(ctx: Context) = p(ctx).getBoolean("want_up", false)
     fun setWantUp(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("want_up", v).apply()
 
+    /** Wi-Fi names where the VPN goes off (NetworkRules). */
+    fun trustedWifi(ctx: Context): Set<String> = p(ctx).getStringSet("trusted_wifi", emptySet())!!.toSet()
+    fun setTrustedWifi(ctx: Context, v: Set<String>) = p(ctx).edit().putStringSet("trusted_wifi", v).apply()
+    fun protectElsewhere(ctx: Context) = p(ctx).getBoolean("protect_elsewhere", false)
+    fun setProtectElsewhere(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("protect_elsewhere", v).apply()
+    /** The VPN is off because a trusted Wi-Fi turned it off: leaving it brings the VPN back. */
+    fun offByRule(ctx: Context) = p(ctx).getBoolean("off_by_rule", false)
+    fun setOffByRule(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("off_by_rule", v).apply()
+
     fun allowLan(ctx: Context) = p(ctx).getBoolean("allow_lan", false)
     fun setAllowLan(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("allow_lan", v).apply()
 

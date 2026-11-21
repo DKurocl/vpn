@@ -14,6 +14,7 @@ class App : Application() {
         super.onCreate()
         Health.init(this)
         Vpn.init(this)
+        NetworkRules.register(this) // Android forgets the callback on a restart
     }
 }
 
