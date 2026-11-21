@@ -90,15 +90,35 @@ fun ListGroup(title: String? = null, build: GroupScope.() -> Unit) {
 @Composable
 fun SectionTitle(text: String) {
     Text(
-        text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+        text, style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 6.dp),
     )
 }
 
 @Composable
 private fun rowColors() = ListItemDefaults.segmentedColors(containerColor = Surfaces.card)
 
-private fun leading(glyph: Glyph?): (@Composable () -> Unit)? = glyph?.let { { AppIcon(it, color = LocalContentColor.current) } }
+/**
+ * A row's icon in a light circle coloured by what it is about, as Android's own Settings (and the
+ * owner's Music and Earbuds): protection, the network, the app. The "fixed" tones of the
+ * wallpaper's palette read the same in light and dark; a destructive row takes the error colour.
+ */
+private fun leading(glyph: Glyph?, danger: Boolean = false): (@Composable () -> Unit)? = glyph?.let { g -> {
+    val cs = MaterialTheme.colorScheme
+    val (circle, onCircle) = when {
+        danger -> cs.errorContainer to cs.onErrorContainer
+        g in PROTECTION -> cs.primaryFixedDim to cs.onPrimaryFixed
+        g in NETWORK -> cs.tertiaryFixedDim to cs.onTertiaryFixed
+        else -> cs.secondaryFixedDim to cs.onSecondaryFixed
+    }
+    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = circle, contentColor = onCircle, modifier = Modifier.size(40.dp)) {
+        Box(contentAlignment = Alignment.Center) { AppIcon(g, Modifier.size(22.dp), onCircle, filled = true) }
+    }
+} }
+
+private val PROTECTION = setOf(Glyph.SHIELD, Glyph.VERIFIED, Glyph.LOCK, Glyph.SHIELD_LOCK, Glyph.ALWAYS_ON, Glyph.DNS, Glyph.IPV6, Glyph.LAN, Glyph.APPS)
+private val NETWORK = setOf(Glyph.WIFI, Glyph.CELLULAR, Glyph.SERVER, Glyph.IP, Glyph.LOCATION, Glyph.PORT, Glyph.LATENCY, Glyph.HANDSHAKE,
+    Glyph.DOWN, Glyph.UP, Glyph.DATA, Glyph.TIMER)
 
 @Composable
 fun NavRow(
@@ -109,7 +129,7 @@ fun NavRow(
     SegmentedListItem(
         onClick = onClick, shapes = shape, enabled = enabled,
         colors = if (danger) ListItemDefaults.segmentedColors(containerColor = Surfaces.card, contentColor = error, leadingContentColor = error) else rowColors(),
-        leadingContent = leading(glyph), trailingContent = trailing,
+        leadingContent = leading(glyph, danger), trailingContent = trailing,
         supportingContent = summary?.let { { Text(it) } },
         modifier = Modifier.fillMaxWidth(),
     ) { Text(title) }
