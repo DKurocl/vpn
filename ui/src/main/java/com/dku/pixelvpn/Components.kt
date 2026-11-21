@@ -105,20 +105,13 @@ private fun rowColors() = ListItemDefaults.segmentedColors(containerColor = Surf
  */
 private fun leading(glyph: Glyph?, danger: Boolean = false): (@Composable () -> Unit)? = glyph?.let { g -> {
     val cs = MaterialTheme.colorScheme
-    val (circle, onCircle) = when {
-        danger -> cs.errorContainer to cs.onErrorContainer
-        g in PROTECTION -> cs.primaryFixedDim to cs.onPrimaryFixed
-        g in NETWORK -> cs.tertiaryFixedDim to cs.onTertiaryFixed
-        else -> cs.secondaryFixedDim to cs.onSecondaryFixed
-    }
+    // One style for every row, as in Earbuds: the same light circle in the wallpaper's primary;
+    // the symbol alone tells the settings apart. A destructive row takes the error colour.
+    val (circle, onCircle) = if (danger) cs.errorContainer to cs.onErrorContainer else cs.primaryFixedDim to cs.onPrimaryFixed
     Surface(shape = androidx.compose.foundation.shape.CircleShape, color = circle, contentColor = onCircle, modifier = Modifier.size(40.dp)) {
         Box(contentAlignment = Alignment.Center) { AppIcon(g, Modifier.size(22.dp), onCircle, filled = true) }
     }
 } }
-
-private val PROTECTION = setOf(Glyph.SHIELD, Glyph.VERIFIED, Glyph.LOCK, Glyph.SHIELD_LOCK, Glyph.ALWAYS_ON, Glyph.DNS, Glyph.IPV6, Glyph.LAN, Glyph.APPS)
-private val NETWORK = setOf(Glyph.WIFI, Glyph.CELLULAR, Glyph.SERVER, Glyph.IP, Glyph.LOCATION, Glyph.PORT, Glyph.LATENCY, Glyph.HANDSHAKE,
-    Glyph.DOWN, Glyph.UP, Glyph.DATA, Glyph.TIMER)
 
 @Composable
 fun NavRow(

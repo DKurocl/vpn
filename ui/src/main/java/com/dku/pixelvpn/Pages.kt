@@ -186,6 +186,12 @@ data class SettingsState(
     val server: String? = null,
     val haptics: Boolean = true,
     val version: String = "",
+    val trusted: Set<String> = emptySet(),
+    /** The Wi-Fi the phone is on, when Android names it; null otherwise. */
+    val wifiName: String? = null,
+    /** On Wi-Fi but Android hides its name (no location access yet). */
+    val wifiUnnamed: Boolean = false,
+    val protectElsewhere: Boolean = false,
 )
 
 @Composable
@@ -195,6 +201,8 @@ fun SettingsPage(
     onAndroidVpn: () -> Unit = {}, onReplace: () -> Unit = {}, onExport: () -> Unit = {},
     onTile: () -> Unit = {}, onWidget: () -> Unit = {}, onHaptics: (Boolean) -> Unit = {}, onLog: () -> Unit = {},
     onVibrations: () -> Unit = {},
+    onTrust: (String) -> Unit = {}, onUntrust: (String) -> Unit = {}, onNameWifi: () -> Unit = {},
+    onProtectElsewhere: (Boolean) -> Unit = {},
 ) {
     PageScaffold("Settings", onBack) {
         ListGroup("Protection") {
@@ -204,6 +212,24 @@ fun SettingsPage(
                     onClick = onApps)
             }
             item { SwitchRow(it, Glyph.LAN, "Allow local network", "Reach your router, printer and TV while connected", s.allowLan, onChange = onAllowLan) }
+        }
+        ListGroup("Networks") {
+            item {
+                SwitchRow(it, Glyph.SHIELD_LOCK, "Protect on other networks", "Connects by itself on any network you don't trust",
+                    s.protectElsewhere, onChange = onProtectElsewhere)
+            }
+            s.trusted.sorted().forEach { name ->
+                item { NavRow(it, Glyph.WIFI, name, "Trusted: the VPN goes off here. Tap to stop trusting", onClick = { onUntrust(name) }) }
+            }
+            when {
+                s.wifiName != null && s.wifiName !in s.trusted -> item {
+                    NavRow(it, Glyph.VERIFIED, "Trust \"${s.wifiName}\"", "The VPN goes off on this Wi-Fi and back on when you leave", onClick = { onTrust(s.wifiName) })
+                }
+                s.wifiUnnamed -> item {
+                    NavRow(it, Glyph.VERIFIED, "Trust this Wi-Fi", "Android names Wi-Fi networks only with location access", onClick = onNameWifi)
+                }
+                else -> {}
+            }
         }
         ListGroup("Android") {
             item {

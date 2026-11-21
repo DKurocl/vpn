@@ -127,6 +127,15 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     }
     // Notifications only say something when it matters (pause countdown, VPN went off); ask once.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Network rules: trusted Wi-Fi names and "Protect on other networks".
+    var trusted by remember { mutableStateOf(Prefs.trustedWifi(ctx)) }
+    var protectElsewhere by remember { mutableStateOf(Prefs.protectElsewhere(ctx)) }
+    var wifiName by remember { mutableStateOf(NetworkRules.ssid(ctx)) }
+    val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { wifiName = NetworkRules.ssid(ctx) }
+    fun rulesChanged() {
+        NetworkRules.register(ctx)
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { NetworkRules.apply(ctx) }
+    }
     fun askNotificationsOnce() {
         if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (Prefs.askedNotifications(ctx)) return
@@ -195,9 +204,15 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                             allowLan, bypass.size, remember(phase) { Vpn.systemSettings() },
                             Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
                             remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
+                            trusted = trusted, wifiName = wifiName,
+                            wifiUnnamed = wifiName == null && NetworkRules.onWifi(ctx), protectElsewhere = protectElsewhere,
                         ),
                         ::back,
                         onAllowLan = { allowLan = it; Prefs.setAllowLan(ctx, it); Vpn.reapply() },
+                        onTrust = { name -> trusted = trusted + name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
+                        onUntrust = { name -> trusted = trusted - name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
+                        onNameWifi = { locationAccess.launch(android.Manifest.permission.ACCESS_FINE_LOCATION) },
+                        onProtectElsewhere = { on -> protectElsewhere = on; Prefs.setProtectElsewhere(ctx, on); rulesChanged() },
                         onApps = { open(Page.APPS) },
                         onAndroidVpn = { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
                         onReplace = { withFingerprint("Replace profile") { importer.launch(arrayOf("*/*")) } },
