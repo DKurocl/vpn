@@ -72,6 +72,10 @@ fun AppTheme(dynamic: Boolean = true, content: @Composable () -> Unit) {
             onSurface = Color(0xFFE2E2E9), onSurfaceVariant = Color(0xFFC4C6D0),
             secondaryContainer = Color(0xFF3E4759), onSecondaryContainer = Color(0xFFDAE2F9),
             outlineVariant = Color(0xFF44474F),
+            secondary = Color(0xFFBEC6DC), tertiary = Color(0xFFDDBCE0), tertiaryContainer = Color(0xFF573E5C), onTertiaryContainer = Color(0xFFFDD7FA),
+            primaryFixed = Color(0xFFD6E3FF), primaryFixedDim = Color(0xFFAAC7FF), onPrimaryFixed = Color(0xFF001B3E), onPrimaryFixedVariant = Color(0xFF284777),
+            secondaryFixed = Color(0xFFDAE2F9), secondaryFixedDim = Color(0xFFBEC6DC), onSecondaryFixed = Color(0xFF131C2B), onSecondaryFixedVariant = Color(0xFF3E4759),
+            tertiaryFixed = Color(0xFFFDD7FA), tertiaryFixedDim = Color(0xFFE0BBDD), onTertiaryFixed = Color(0xFF2A122C), onTertiaryFixedVariant = Color(0xFF573E5C),
         )
         else -> lightColorScheme(
             primary = Color(0xFF415F91), onPrimary = Color.White,
@@ -82,17 +86,21 @@ fun AppTheme(dynamic: Boolean = true, content: @Composable () -> Unit) {
             onSurface = Color(0xFF191C20), onSurfaceVariant = Color(0xFF44474E),
             secondaryContainer = Color(0xFFDAE2F9), onSecondaryContainer = Color(0xFF3E4759),
             outlineVariant = Color(0xFFC4C6D0),
+            secondary = Color(0xFF565F71), tertiary = Color(0xFF705575), tertiaryContainer = Color(0xFFFDD7FA), onTertiaryContainer = Color(0xFF573E5C),
+            primaryFixed = Color(0xFFD6E3FF), primaryFixedDim = Color(0xFFAAC7FF), onPrimaryFixed = Color(0xFF001B3E), onPrimaryFixedVariant = Color(0xFF284777),
+            secondaryFixed = Color(0xFFDAE2F9), secondaryFixedDim = Color(0xFFBEC6DC), onSecondaryFixed = Color(0xFF131C2B), onSecondaryFixedVariant = Color(0xFF3E4759),
+            tertiaryFixed = Color(0xFFFDD7FA), tertiaryFixedDim = Color(0xFFE0BBDD), onTertiaryFixed = Color(0xFF2A122C), onTertiaryFixedVariant = Color(0xFF573E5C),
         )
     }
     MaterialExpressiveTheme(colorScheme = colors, typography = appTypography(), motionScheme = MotionScheme.expressive(), content = content)
 }
 
-/** Page and card surfaces, as in Android settings: cards sit one step above the page. */
+/** Page and card surfaces as in Music and Earbuds: the plain surface, rows in the tinted container. */
 object Surfaces {
     val page: Color
         @Composable @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer
+        get() = MaterialTheme.colorScheme.surface
     val card: Color
         @Composable @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
+        get() = MaterialTheme.colorScheme.surfaceContainerHigh
 }
