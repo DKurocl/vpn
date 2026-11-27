@@ -75,7 +75,6 @@ object Intro {
         if (phase == Phase.WAITING) phase = Phase.PLAYING
         landed = true
         val icon = splash.iconView
-        val background = (splash.background as? android.graphics.drawable.ColorDrawable)?.color ?: Color.TRANSPARENT
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 380
             addUpdateListener { a ->
@@ -84,9 +83,11 @@ object Intro {
                 icon?.apply {
                     val k = 1f - 0.08f * e
                     scaleX = k; scaleY = k
-                    alpha = 1f - decel(span(t, 0f, 0.35f))
+                    alpha = 1f - decel(span(t, 0f, 0.3f))
                 }
-                splash.setBackgroundColor(ColorUtils.setAlphaComponent(background, ((1 - decel(span(t, 0.15f, 1f))) * Color.alpha(background)).toInt()))
+                // The whole splash fades, plate included: Android draws the icon's white plate
+                // apart from the icon view, so fading the icon alone left the plate over the app.
+                splash.alpha = 1f - decel(span(t, 0f, 0.4f))
                 content = decel(span(t, 0.3f, 1f))
             }
             addListener(object : AnimatorListenerAdapter() {
