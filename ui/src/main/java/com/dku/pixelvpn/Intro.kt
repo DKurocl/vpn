@@ -68,7 +68,8 @@ object Intro {
 
     /**
      * The family's one opening (the same in Earbuds and Music): the icon settles back a little
-     * and fades in place while the splash dissolves and the page fades up. Nothing flies.
+     * and is gone, plate included, by a third of the way, before the page fades up under it, so
+     * no white disc lingers over the app. Nothing flies.
      */
     private fun handOver(splash: SplashScreenView) {
         if (phase == Phase.WAITING) phase = Phase.PLAYING
@@ -83,10 +84,10 @@ object Intro {
                 icon?.apply {
                     val k = 1f - 0.08f * e
                     scaleX = k; scaleY = k
-                    alpha = 1f - decel(span(t, 0f, 0.6f))
+                    alpha = 1f - decel(span(t, 0f, 0.35f))
                 }
                 splash.setBackgroundColor(ColorUtils.setAlphaComponent(background, ((1 - decel(span(t, 0.15f, 1f))) * Color.alpha(background)).toInt()))
-                content = decel(span(t, 0.2f, 1f))
+                content = decel(span(t, 0.3f, 1f))
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) { finish(); splash.remove() }
