@@ -21,12 +21,10 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The opening, as Google's apps do it, played off the launcher icon itself. Android shows the icon
- * in its white circle and plays its gesture (drawable/splash_icon.xml, docs/icon/splash.py: the
- * check is drawn again, the shield breathes, one ring goes out). Then that same circle comes down
- * onto Home's button, shrinking to its size on the emphasized curve while the splash dissolves; the
- * button springs in as the circle lands on it, and the rest of the page fades up. Fresh starts
- * only; nothing is drawn over the app.
+ * The opening, the same in every app of the family (docs/FAMILY-STYLE.md): Android shows the
+ * launcher icon in its white circle and plays its gesture (drawable/splash_icon.xml: the check is
+ * drawn again, the shield breathes, one ring goes out); then the icon settles and the whole splash
+ * fades on the RenderThread while the page fades up in place. Fresh starts only.
  */
 object Intro {
     enum class Phase { OFF, WAITING, PLAYING }
@@ -51,8 +49,6 @@ object Intro {
 
     // ---- the splash, handed over ----------------------------------------------------------------
 
-    private val emphasized = android.view.animation.PathInterpolator(androidx.core.graphics.PathParser.createPathFromPathData(
-        "M 0,0 C 0.05,0 0.133333,0.06 0.166666,0.4 C 0.208333,0.82 0.25,1 1,1"))
 
     fun install(activity: Activity) {
         activity.splashScreen.setOnExitAnimationListener { splash ->
@@ -63,8 +59,6 @@ object Intro {
         }
     }
 
-    private fun span(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
-    private fun decel(x: Float): Float { val u = 1 - x; return 1 - u * u * u * u }
 
     /**
      * The family's one opening (the same in Earbuds and Music): the icon settles back a little
@@ -74,25 +68,21 @@ object Intro {
     private fun handOver(splash: SplashScreenView) {
         if (phase == Phase.WAITING) phase = Phase.PLAYING
         landed = true
-        val icon = splash.iconView
+        // The splash's own fades run as ViewPropertyAnimators: on hardware views Android plays
+        // them on the RenderThread, so they stay at the screen's full rate while the main thread
+        // is still building the first frames of the app (a ValueAnimator there dropped frames).
+        val decelerate = android.view.animation.PathInterpolator(0f, 0f, 0f, 1f)
+        splash.iconView?.animate()?.scaleX(0.92f)?.scaleY(0.92f)?.alpha(0f)
+            ?.setDuration(130)?.setInterpolator(decelerate)?.start()
+        splash.animate().alpha(0f).setDuration(160).setInterpolator(decelerate)
+            .withEndAction { splash.remove() }.start()
+        // The page fades up under it, from a third of the way.
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 380
-            addUpdateListener { a ->
-                val t = a.animatedValue as Float
-                val e = emphasized.getInterpolation(t)
-                icon?.apply {
-                    val k = 1f - 0.08f * e
-                    scaleX = k; scaleY = k
-                    alpha = 1f - decel(span(t, 0f, 0.3f))
-                }
-                // The whole splash fades, plate included: Android draws the icon's white plate
-                // apart from the icon view, so fading the icon alone left the plate over the app.
-                splash.alpha = 1f - decel(span(t, 0f, 0.4f))
-                content = decel(span(t, 0.3f, 1f))
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) { finish(); splash.remove() }
-            })
+            startDelay = 110
+            duration = 270
+            interpolator = decelerate
+            addUpdateListener { content = it.animatedValue as Float }
+            addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(animation: Animator) { finish() } })
             start()
         }
     }

@@ -32,10 +32,11 @@ Pixel apps do. Anything new follows these rules; anything that differs is a bug.
 
 ## Motion
 
-- Opening from the launcher icon: the launcher icon on its plate plays its own short gesture
-  (`windowSplashScreenAnimationDuration` 580 ms); then the icon settles to 92 % and, plate included, fades
-  out over the first 35 % of 380 ms on the emphasized curve, the splash background fades from 15 %,
-  and the page fades up from 30 % with a 16 dp rise, so the white plate never lingers over the app. Nothing flies across the screen.
+- Opening from the launcher icon: the launcher icon on its plate plays its own gesture (its full
+  length, `windowSplashScreenAnimationDuration`); then the icon settles to 92 % and fades in 130 ms,
+  the whole splash (plate included) fades in 160 ms, both as ViewPropertyAnimators so they run on the
+  RenderThread at the screen's full rate, and the page fades up from 110 ms over 270 ms with a 16 dp
+  rise. Nothing flies across the screen and no plate lingers.
 - Everything else: the theme's `MotionScheme.expressive()` springs; switches use
   `MotionScheme.standard()`. No idle loops; numbers roll (`RollingText`); a change shows at once and
   is corrected only if the device refuses it.
