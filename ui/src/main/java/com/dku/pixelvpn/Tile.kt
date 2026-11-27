@@ -17,8 +17,11 @@ import kotlinx.coroutines.launch
 class VpnTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
+    /** The state the tile last showed while the shade is open; null right after it opens. */
+    private var shown: Int? = null
 
     override fun onStartListening() {
+        shown = null
         job?.cancel()
         job = scope.launch { combine(Vpn.phase, Health.check) { p, c -> p to c }.collect { (p, c) -> render(p, c) } }
     }
@@ -31,12 +34,25 @@ class VpnTileService : TileService() {
         val tile = qsTile ?: return
         val kind = Status.of(phase, check.state)
         tile.label = getString(R.string.app_name)
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
-        tile.state = when {
+        val state = when {
             kind == Status.Kind.SETUP -> Tile.STATE_INACTIVE
             kind.on || kind == Status.Kind.CONNECTING -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
+        // As Google's own tiles: the symbol moves only when the state really changes while the shade
+        // is open (the check is drawn in, or wiped away); opening the shade shows it at rest, and
+        // live numbers updating the subtitle never replay it.
+        val on = state == Tile.STATE_ACTIVE
+        if (shown != state) {
+            val icon = when {
+                shown == null -> if (on) R.drawable.ic_tile_on_still else R.drawable.ic_tile_off_still
+                on -> R.drawable.ic_tile_on
+                else -> R.drawable.ic_tile_off
+            }
+            tile.icon = Icon.createWithResource(this, icon)
+            shown = state
+        }
+        tile.state = state
         tile.subtitle = when (kind) {
             Status.Kind.PAUSED -> "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
             Status.Kind.PROTECTED -> listOfNotNull(check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ").ifEmpty { "Protected" }

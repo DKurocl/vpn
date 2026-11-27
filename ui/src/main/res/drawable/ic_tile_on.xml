@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Turning on: the check is drawn inside the shield, as Google's own tiles move. The resting frame is the finished check, so a panel that does not play it still shows the right state. Shield: Material Symbols "shield", outlined. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+    <vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp" android:height="24dp" android:viewportWidth="960" android:viewportHeight="960">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M455 872Q320 827 240 706Q160 584 160 444V255Q160 230 174 210Q189 190 212 181L452 91Q466 86 480 86Q494 86 508 91L748 181Q771 190 786 210Q800 230 800 255V444Q800 584 720 706Q640 827 505 872Q499 874 493 875Q487 876 480 876Q473 876 467 875Q461 874 455 872ZM480 796Q584 763 652 664Q720 565 720 444V255Q720 255 720 255Q720 255 720 255L480 165Q480 165 480 165Q480 165 480 165L240 255Q240 255 240 255Q240 255 240 255V444Q240 565 308 664Q376 763 480 796ZM480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Z"/>
+        <path android:name="check" android:pathData="M342,500L438,596L620,414" android:strokeColor="#FFFFFFFF" android:strokeWidth="64"
+            android:strokeLineCap="round" android:strokeLineJoin="round" android:trimPathEnd="1"/>
+    </vector>
+    </aapt:attr>
+    <target android:name="check">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
+                android:duration="350" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+        </aapt:attr>
+    </target>
+</animated-vector>
