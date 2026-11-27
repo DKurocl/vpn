@@ -2,6 +2,9 @@
 
 package com.dku.pixelvpn
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -95,12 +98,23 @@ fun AppTheme(dynamic: Boolean = true, content: @Composable () -> Unit) {
     MaterialExpressiveTheme(colorScheme = colors, typography = appTypography(), motionScheme = MotionScheme.expressive(), content = content)
 }
 
-/** Page and card surfaces as in Music and Earbuds: the plain surface, rows in the tinted container. */
+/** The same surface steps as Earbuds and Android 17's Settings: page, rows, controls on rows. */
 object Surfaces {
     val page: Color
         @Composable @ReadOnlyComposable
-        get() = MaterialTheme.colorScheme.surface
+        get() = MaterialTheme.colorScheme.surfaceContainer
     val card: Color
         @Composable @ReadOnlyComposable
-        get() = MaterialTheme.colorScheme.surfaceContainerHigh
+        get() = with(MaterialTheme.colorScheme) { if (surface.luminance() < 0.5f) surfaceContainerHigh else surfaceBright }
+    val control: Color
+        @Composable @ReadOnlyComposable
+        get() = MaterialTheme.colorScheme.surfaceContainerHighest
+}
+
+/** Shared dimensions, the same as Earbuds. */
+internal object UiTokens {
+    val pageInset = 16.dp
+    val pageSectionGap = 20.dp
+    val sectionLabelGap = 8.dp
+    val minTouchTarget = 48.dp
 }

@@ -65,7 +65,8 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onSettings, modifier = Modifier.introFade().semantics { contentDescription = "Settings" }) { AppIcon(Glyph.SETTINGS) }
+                // The same tonal circle as Earbuds' header actions and Settings' back button.
+                HeaderActionButton(HeaderAction(Glyph.SETTINGS, "Settings", onSettings), Modifier.introFade())
             }
             Spacer(Modifier.height(40.dp))
             ShieldButton(s.kind, onClick = if (s.kind == Status.Kind.SETUP) onImport else onToggle)
@@ -196,7 +197,7 @@ private fun LiveCard(s: HomeState, onDetails: () -> Unit) {
             }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth()) {
-                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "\u2014", Modifier.weight(1f))
+                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "-", Modifier.weight(1f))
                 Stat(Glyph.DATA, "This session", Format.bytes(live.rx + live.tx), Modifier.weight(1f))
                 Stat(Glyph.SERVER, "This month", Format.bytes(s.monthBytes), Modifier.weight(1f))
             }
