@@ -66,35 +66,27 @@ object Intro {
     private fun span(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
     private fun decel(x: Float): Float { val u = 1 - x; return 1 - u * u * u * u }
 
+    /**
+     * The family's one opening (the same in Earbuds and Music): the icon settles back a little
+     * and fades in place while the splash dissolves and the page fades up. Nothing flies.
+     */
     private fun handOver(splash: SplashScreenView) {
         if (phase == Phase.WAITING) phase = Phase.PLAYING
+        landed = true
         val icon = splash.iconView
-        val button = target
         val background = (splash.background as? android.graphics.drawable.ColorDrawable)?.color ?: Color.TRANSPARENT
-        val loc = IntArray(2).also { icon?.getLocationInWindow(it) }
-        val w = icon?.width?.toFloat() ?: 0f
-        val h = icon?.height?.toFloat() ?: 0f
-        // The icon's circle is two thirds of its view (an icon with a background).
-        val scale = if (button != null && w > 0) button.width / (w * 2f / 3f) else 1f
-        val dx = button?.let { it.center.x - (loc[0] + w / 2) } ?: 0f
-        val dy = button?.let { it.center.y - (loc[1] + h / 2) } ?: 0f
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (button != null) 520 else 280
+            duration = 380
             addUpdateListener { a ->
                 val t = a.animatedValue as Float
                 val e = emphasized.getInterpolation(t)
-                splash.setBackgroundColor(ColorUtils.setAlphaComponent(background, ((1 - decel(span(t, 0f, 0.5f))) * Color.alpha(background)).toInt()))
                 icon?.apply {
-                    if (button != null) {
-                        translationX = dx * e; translationY = dy * e
-                        val k = 1 + (scale - 1) * e
-                        scaleX = k; scaleY = k
-                        // The button takes over as the circle lands on it.
-                        alpha = 1 - span(t, 0.7f, 1f)
-                    } else alpha = 1 - t
+                    val k = 1f - 0.08f * e
+                    scaleX = k; scaleY = k
+                    alpha = 1f - decel(span(t, 0f, 0.6f))
                 }
-                content = decel(span(t, 0.25f, 1f))
-                if (t > 0.68f) landed = true
+                splash.setBackgroundColor(ColorUtils.setAlphaComponent(background, ((1 - decel(span(t, 0.15f, 1f))) * Color.alpha(background)).toInt()))
+                content = decel(span(t, 0.2f, 1f))
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) { finish(); splash.remove() }
