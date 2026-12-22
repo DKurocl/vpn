@@ -7,7 +7,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.dku.pixelvpn.Status.on
+import com.dku.pixelvpn.Status.switchOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +24,12 @@ internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean
     Status.Kind.OFF, Status.Kind.DISCONNECTING -> if (motion && previous == Status.Kind.PROTECTED)
         R.drawable.ic_tile_off else R.drawable.ic_tile_off_still
     else -> R.drawable.ic_tile_off_still
+}
+
+internal fun tileState(kind: Status.Kind) = when {
+    kind == Status.Kind.DISCONNECTING -> Tile.STATE_UNAVAILABLE
+    kind.switchOn -> Tile.STATE_ACTIVE
+    else -> Tile.STATE_INACTIVE
 }
 
 /** Quick Settings: one tap on or off; the subtitle says where traffic leaves and how fast. */
@@ -53,9 +59,10 @@ class VpnTileService : TileService() {
             tile.icon = Icon.createWithResource(this, tileIcon(shown, kind, motion))
             shown = kind
         }
-        tile.state = if (kind.on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = tileState(kind)
         tile.subtitle = when (kind) {
             Status.Kind.PAUSED -> "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
+            Status.Kind.OFF -> if (Prefs.offByRule(this)) "Off · Trusted Wi-Fi" else Status.short(kind)
             Status.Kind.PROTECTED -> listOfNotNull(check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ").ifEmpty { "Protected" }
             else -> Status.short(kind)
         }
@@ -64,13 +71,16 @@ class VpnTileService : TileService() {
     }
 
     override fun onClick() {
-        val needsApp = Vpn.phase.value == Vpn.Phase.NO_PROFILE || Vpn.permissionIntent(this) != null
+        val kind = shown ?: Status.of(Vpn.phase.value, Health.check.value.state)
+        if (kind == Status.Kind.DISCONNECTING) return
+        val needsApp = kind == Status.Kind.SETUP || Vpn.permissionIntent(this) != null
         if (needsApp) {
             val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
             return
         }
-        // Turning a VPN off from the lock screen is fine; turning it on needs nothing either.
-        scope.launch(Dispatchers.IO) { Vpn.toggle() }
+        // Preserve the requested direction even if the connection changes during unlock.
+        val change = Runnable { scope.launch(Dispatchers.IO) { Vpn.turnFromSwitch(!kind.switchOn) } }
+        if (kind.switchOn && isSecure && isLocked) unlockAndRun(change) else change.run()
     }
 }

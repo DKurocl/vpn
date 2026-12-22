@@ -10,7 +10,7 @@ import android.content.Intent
 import android.text.format.DateFormat
 import android.util.SizeF
 import android.widget.RemoteViews
-import com.dku.pixelvpn.Status.on
+import com.dku.pixelvpn.Status.switchOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,30 +27,42 @@ class VpnWidget : AppWidgetProvider() {
 
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
-        if (intent.action != ACTION_TOGGLE) return
+        val on = when (intent.action) {
+            ACTION_CONNECT -> true
+            ACTION_DISCONNECT -> false
+            else -> return
+        }
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { Vpn.toggle() } finally { Widgets.refresh(ctx); pending.finish() }
+            try {
+                Vpn.turnFromSwitch(on)
+                Widgets.refresh(ctx)
+            } finally { pending.finish() }
         }
     }
 
-    companion object { const val ACTION_TOGGLE = "com.dku.pixelvpn.TOGGLE" }
+    companion object {
+        const val ACTION_CONNECT = "com.dku.pixelvpn.CONNECT"
+        const val ACTION_DISCONNECT = "com.dku.pixelvpn.DISCONNECT"
+    }
 }
 
 object Widgets {
+    @Synchronized
     fun refresh(ctx: Context) {
         val manager = AppWidgetManager.getInstance(ctx) ?: return
         val ids = manager.getAppWidgetIds(ComponentName(ctx, VpnWidget::class.java))
         if (ids.isEmpty()) return
-        ids.forEach { manager.updateAppWidget(it, views(ctx)) }
+        manager.updateAppWidget(ids, views(ctx))
     }
 
     /** Use one snapshot across sizes so resizing cannot reveal a different route. */
     fun views(ctx: Context): RemoteViews {
         val check = Health.check.value
         val state = HomeState(Status.of(Vpn.phase.value, check.state), check,
-            monthBytes = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())), pauseUntil = Prefs.pauseUntil(ctx))
-        return layouts(ctx, state, click(ctx))
+            monthBytes = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())), pauseUntil = Prefs.pauseUntil(ctx),
+            offByRule = Prefs.offByRule(ctx))
+        return layouts(ctx, state, click(ctx, state.kind))
     }
 
     private fun layouts(ctx: Context, state: HomeState, toggle: PendingIntent?) = RemoteViews(
@@ -79,10 +91,12 @@ object Widgets {
     }
 
     /** Tap: toggle in place; with no profile or no VPN consent yet, open the app instead. */
-    private fun click(ctx: Context): PendingIntent {
-        val needsApp = Vpn.phase.value == Vpn.Phase.NO_PROFILE || Vpn.permissionIntent(ctx) != null
-        return if (needsApp) PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        else PendingIntent.getBroadcast(ctx, 2, Intent(ctx, VpnWidget::class.java).setAction(VpnWidget.ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE)
+    private fun click(ctx: Context, kind: Status.Kind): PendingIntent {
+        if (kind == Status.Kind.SETUP || Vpn.permissionIntent(ctx) != null) {
+            return PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        }
+        val action = if (kind.switchOn) VpnWidget.ACTION_DISCONNECT else VpnWidget.ACTION_CONNECT
+        return PendingIntent.getBroadcast(ctx, 2, Intent(ctx, VpnWidget::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
     }
 
     internal fun build(
@@ -91,7 +105,8 @@ object Widgets {
         val k = state.kind
         val check = state.check
         fun pausedUntil() = "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
-        setCompoundButtonChecked(R.id.w_button, k.on || k == Status.Kind.CONNECTING)
+        setCompoundButtonChecked(R.id.w_button, k.switchOn)
+        setBoolean(R.id.w_button, "setEnabled", k != Status.Kind.DISCONNECTING)
         setImageViewResource(R.id.w_glyph, when {
             k == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
             k == Status.Kind.PROTECTED -> R.drawable.ic_tile
@@ -103,12 +118,12 @@ object Widgets {
             k == Status.Kind.PROTECTED -> R.color.w_good to R.color.w_on_good
             k == Status.Kind.PAUSED || (k == Status.Kind.PROBLEM && check.portal) -> R.color.w_warn to R.color.w_on_warn
             k == Status.Kind.PROBLEM -> R.color.w_bad to R.color.w_on_bad
-            k.on || k == Status.Kind.CONNECTING -> R.color.w_on to R.color.w_on_on
+            k.switchOn -> R.color.w_on to R.color.w_on_on
             else -> R.color.w_off to R.color.w_on_off
         }
         setColorStateList(R.id.w_button, "setBackgroundTintList", disc)
         setColorStateList(R.id.w_glyph, "setImageTintList", glyph)
-        setContentDescription(R.id.w_button, "VPN: ${Status.headline(k)}")
+        setContentDescription(R.id.w_button, "VPN: ${Status.headline(k)}. ${Status.action(k)}")
         if (toggle != null) setOnClickPendingIntent(R.id.w_button, toggle)
         if (layout == R.layout.widget_small) return@apply
 
@@ -124,6 +139,9 @@ object Widgets {
                 compact && k == Status.Kind.PROTECTED -> check.city ?: check.transport ?: month
                 compact && k == Status.Kind.PAUSED -> DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
                 compact && k == Status.Kind.SETUP -> "Import"
+                k == Status.Kind.CONNECTING -> "Tap to cancel"
+                k == Status.Kind.DISCONNECTING -> "Please wait"
+                k == Status.Kind.OFF && state.offByRule -> "Trusted Wi-Fi"
                 compact && k != Status.Kind.PROBLEM -> month
                 k == Status.Kind.PROTECTED -> listOfNotNull(check.city, "$month this month").joinToString(" · ")
                 k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
@@ -146,7 +164,8 @@ object Widgets {
             k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
             k == Status.Kind.SETUP -> "Open to import your profile"
             k == Status.Kind.PAUSED -> "Tap to resume now"
-            else -> "Tap the switch to connect"
+            state.offByRule -> "Off on trusted Wi-Fi"
+            else -> "Tap to connect"
         })
         setTextViewText(R.id.w_month, "$month through your server this month")
     }

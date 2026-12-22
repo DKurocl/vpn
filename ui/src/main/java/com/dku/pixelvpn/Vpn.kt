@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -102,6 +104,10 @@ object Vpn {
             paused > System.currentTimeMillis() -> { PauseReceiver.schedule(app, paused); Phase.PAUSED }
             else -> Phase.OFF
         }
+        // Observe transitions too, including failed connects and cancelled pauses.
+        scope.launch {
+            combine(phase, Health.check) { _, _ -> Widgets.refresh(app) }.collect()
+        }
     }
 
     fun note(line: String) {
@@ -125,8 +131,18 @@ object Vpn {
         }
     }.also { if (_phase.value == Phase.ON) reapply() }
 
-    /** Turns the tunnel on or off. False when it could not (the reason is in [error]). */
-    suspend fun turn(on: Boolean): Boolean = lock.withLock {
+    /** Recheck under lock so a delayed disconnect cannot cancel a timed pause. */
+    suspend fun turnFromSwitch(on: Boolean) = lock.withLock {
+        val current = Status.of(_phase.value, Health.check.value.state)
+        if (Status.acceptsSwitch(current, on)) changeState(on, trustedWifi = false)
+    }
+
+    suspend fun turn(on: Boolean, trustedWifi: Boolean = false): Boolean = lock.withLock {
+        changeState(on, trustedWifi)
+    }
+
+    /** Called under lock. Returns false when the requested state could not be reached. */
+    private suspend fun changeState(on: Boolean, trustedWifi: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             val base = profile ?: return@withContext false
             if (on) {
@@ -137,6 +153,7 @@ object Vpn {
                 try {
                     backend.setState(tunnel, Tunnel.State.UP, effective(base))
                     upSince = System.currentTimeMillis()
+                    Prefs.setOffByRule(app, false)
                     Prefs.setWantUp(app, true)
                     _phase.value = Phase.ON
                     note("Connected")
@@ -153,15 +170,8 @@ object Vpn {
             } else {
                 if (_phase.value == Phase.PAUSED) { endPause(); Prefs.setWantUp(app, false); _phase.value = Phase.OFF; return@withContext true }
                 if (_phase.value != Phase.ON && _phase.value != Phase.CONNECTING) return@withContext true
-                _phase.value = Phase.DISCONNECTING
-                stopping = true
-                try {
-                    backend.setState(tunnel, Tunnel.State.DOWN, null)
-                } catch (e: Exception) {
-                    note("Stopping: ${e.message}")
-                } finally {
-                    stopping = false
-                }
+                if (!stopTunnel()) return@withContext false
+                Prefs.setOffByRule(app, trustedWifi)
                 Prefs.setWantUp(app, false)
                 _phase.value = Phase.OFF
                 note("Disconnected")
@@ -169,9 +179,28 @@ object Vpn {
                 true
             }
         }
-    }
 
-    suspend fun toggle() = turn(_phase.value != Phase.ON && _phase.value != Phase.CONNECTING)
+    /** Publish Off or Paused only after WireGuard confirms that the tunnel is down. */
+    private fun stopTunnel(): Boolean {
+        _phase.value = Phase.DISCONNECTING
+        stopping = true
+        val down = try {
+            backend.setState(tunnel, Tunnel.State.DOWN, null) == Tunnel.State.DOWN
+        } catch (e: Exception) {
+            note("Stopping: ${e.message}")
+            backend.getState(tunnel) == Tunnel.State.DOWN
+        } finally {
+            stopping = false
+        }
+        if (down) {
+            _error.value = null
+        } else {
+            _error.value = "Couldn't disconnect. VPN is still on."
+            _phase.value = Phase.ON
+            Health.check()
+        }
+        return down
+    }
 
     // ---- pause ------------------------------------------------------------------------------
 
@@ -180,8 +209,7 @@ object Vpn {
         withContext(Dispatchers.IO) {
             if (_phase.value != Phase.ON) return@withContext
             val until = System.currentTimeMillis() + minutes * 60_000L
-            stopping = true
-            try { runCatching { backend.setState(tunnel, Tunnel.State.DOWN, null) } } finally { stopping = false }
+            if (!stopTunnel()) return@withContext
             Prefs.setPauseUntil(app, until)
             Prefs.setWantUp(app, true)
             PauseReceiver.schedule(app, until)
@@ -329,7 +357,6 @@ object Vpn {
         _live.value = Live(since = upSince)
         statsJob = scope.launch { sample() }
         Health.check()
-        Widgets.refresh(app)
     }
 
     private fun stopped() {
@@ -337,7 +364,6 @@ object Vpn {
         statsJob = null
         _live.value = null
         Health.reset()
-        Widgets.refresh(app)
     }
 
     private suspend fun sample() {

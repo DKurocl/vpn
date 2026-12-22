@@ -81,8 +81,8 @@ object NetworkRules {
         val phase = Vpn.phase.value
         val up = phase == Vpn.Phase.ON || phase == Vpn.Phase.CONNECTING
         when (decide(wifi, name, Prefs.trustedWifi(ctx), Prefs.protectElsewhere(ctx), up, Prefs.offByRule(ctx))) {
-            Action.OFF -> { Vpn.note("On trusted Wi-Fi \"$name\": VPN off"); if (Vpn.turn(false)) Prefs.setOffByRule(ctx, true) }
-            Action.ON -> { Vpn.note(if (wifi) "Wi-Fi not trusted: VPN on" else "Mobile data: VPN on"); if (Vpn.turn(true)) Prefs.setOffByRule(ctx, false) }
+            Action.OFF -> { Vpn.note("On trusted Wi-Fi \"$name\": VPN off"); Vpn.turn(false, trustedWifi = true) }
+            Action.ON -> { Vpn.note(if (wifi) "Wi-Fi not trusted: VPN on" else "Mobile data: VPN on"); Vpn.turn(true) }
             null -> {}
         }
     }

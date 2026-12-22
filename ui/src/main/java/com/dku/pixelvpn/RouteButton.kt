@@ -46,14 +46,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
-    val action = when (kind) {
-        Kind.SETUP -> "Import profile"
-        Kind.OFF -> if (retry) "Try again" else "Connect"
-        Kind.PAUSED -> "Resume now"
-        Kind.CONNECTING -> "Cancel"
-        Kind.DISCONNECTING -> "Stopping"
-        Kind.PROTECTED, Kind.CHECKING, Kind.PROBLEM -> "Disconnect"
-    }
+    val action = if (retry) "Try again" else Status.action(kind)
     val verified = kind == Kind.PROTECTED
     val target = when (kind) {
         Kind.PROTECTED -> MaterialShapes.Cookie12Sided

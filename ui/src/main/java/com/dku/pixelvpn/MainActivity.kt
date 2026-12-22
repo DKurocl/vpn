@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -43,9 +44,29 @@ import kotlinx.coroutines.withContext
 
 private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG, VIBRATIONS, NETWORKS, PROFILE }
 
+internal enum class LaunchAction { CONNECT, DISCONNECT, SETTINGS }
+
+internal fun Intent.launchAction(): LaunchAction? = when {
+    action == TileService.ACTION_QS_TILE_PREFERENCES -> LaunchAction.SETTINGS
+    getStringExtra(MainActivity.EXTRA_TURN) == "on" -> LaunchAction.CONNECT
+    getStringExtra(MainActivity.EXTRA_TURN) == "off" -> LaunchAction.DISCONNECT
+    else -> null
+}
+
+internal fun tileFeedback(result: Int): String? = when (result) {
+    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "VPN tile added"
+    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "VPN is already in Quick Settings"
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_REQUEST_IN_PROGRESS -> "A tile request is already open"
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_MISMATCHED_PACKAGE,
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_BAD_COMPONENT,
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_NOT_CURRENT_USER,
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_APP_NOT_IN_FOREGROUND,
+    StatusBarManager.TILE_ADD_REQUEST_ERROR_NO_STATUS_BAR_SERVICE -> "Couldn't add the tile. Edit Quick Settings to add VPN."
+    else -> null
+}
+
 class MainActivity : ComponentActivity() {
-    /** From a launcher shortcut or the widget: "on" or "off". */
-    private val shortcut = mutableStateOf<String?>(null)
+    private val shortcut = mutableStateOf<LaunchAction?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +74,7 @@ class MainActivity : ComponentActivity() {
         val reveal = RevealState(1f)
         if (savedInstanceState == null) SplashHandoff.install(this, reveal)
         enableEdgeToEdge()
-        shortcut.value = intent?.getStringExtra(EXTRA_TURN)
+        if (savedInstanceState == null) shortcut.value = intent?.launchAction()
         setContent {
             FamilyTheme {
                 Box(Modifier.splashReveal(reveal)) { Root(shortcut.value) { shortcut.value = null } }
@@ -63,7 +84,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        shortcut.value = intent.getStringExtra(EXTRA_TURN)
+        shortcut.value = intent.launchAction()
     }
 
     override fun onStart() { super.onStart(); Vpn.watch() }
@@ -73,7 +94,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
+private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Widgets.publishPreview(ctx.applicationContext) } }
     val scope = rememberCoroutineScope()
@@ -119,7 +140,9 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     }
 
     // Both Home and Settings can open the same page. Keep its parent in the saved route.
-    var route by rememberSaveable { mutableStateOf<String?>(null) }
+    var route by rememberSaveable {
+        mutableStateOf(if (shortcut == LaunchAction.SETTINGS) Page.SETTINGS.name else null)
+    }
     fun parent(path: String?) = path?.substringBeforeLast('/', "")?.ifEmpty { null }
     fun open(p: Page) {
         if (route?.substringAfterLast('/') != p.name) route = route?.let { "$it/${p.name}" } ?: p.name
@@ -159,7 +182,13 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     // Ask for notifications after Android has finished the VPN consent flow.
     LaunchedEffect(phase) { if (phase == Vpn.Phase.ON) askNotificationsOnce() }
     LaunchedEffect(shortcut, phase) {
-        if (shortcut != null && phase != Vpn.Phase.NO_PROFILE) { turn(shortcut == "on"); onShortcutDone() }
+        if (shortcut == LaunchAction.SETTINGS) {
+            route = Page.SETTINGS.name
+            onShortcutDone()
+        } else if (shortcut != null && phase != Vpn.Phase.NO_PROFILE) {
+            turn(shortcut == LaunchAction.CONNECT)
+            onShortcutDone()
+        }
     }
 
     // ---- profile import and export ---------------------------------------------------------
@@ -196,7 +225,8 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     val clipboard = LocalClipboard.current
 
     val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days,
-        remember(phase, check) { Prefs.port(ctx) }, bypass.size, allowLan, trusted.size, protectElsewhere)
+        remember(phase, check) { Prefs.port(ctx) }, bypass.size, allowLan, trusted.size, protectElsewhere,
+        offByRule = phase == Vpn.Phase.OFF && trusted.isNotEmpty() && Prefs.offByRule(ctx))
     var connectedWifi by remember { mutableStateOf(false) }
     var system by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
     androidx.lifecycle.compose.LifecycleResumeEffect(route, phase) {
@@ -256,9 +286,15 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
                         ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
                             ComponentName(ctx, VpnTileService::class.java), "VPN",
                             Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
-                        ) {}
+                        ) { result -> tileFeedback(result)?.let(show) }
                     },
-                    onWidget = { AppWidgetManager.getInstance(ctx).requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null) },
+                    onWidget = {
+                        val manager = AppWidgetManager.getInstance(ctx)
+                        if (!manager.isRequestPinAppWidgetSupported ||
+                            !manager.requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null)) {
+                            show("Touch and hold the home screen, then choose Widgets and find VPN.")
+                        }
+                    },
                     onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
                     onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },
                 )

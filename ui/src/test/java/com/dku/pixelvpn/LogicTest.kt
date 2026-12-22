@@ -121,6 +121,17 @@ class LogicTest {
         assertEquals(Status.Kind.SETUP, Status.of(Vpn.Phase.NO_PROFILE, Health.State.IDLE))
     }
 
+    @Test fun delayedSwitchRequestsRespectTheCurrentState() {
+        assertFalse(Status.acceptsSwitch(Status.Kind.PAUSED, false))
+        assertTrue(Status.acceptsSwitch(Status.Kind.PAUSED, true))
+        assertTrue(Status.acceptsSwitch(Status.Kind.CONNECTING, false))
+        assertFalse(Status.acceptsSwitch(Status.Kind.DISCONNECTING, true))
+        assertFalse(Status.acceptsSwitch(Status.Kind.SETUP, true))
+        assertFalse(Status.acceptsSwitch(Status.Kind.OFF, false))
+        assertFalse(Status.acceptsSwitch(Status.Kind.PROTECTED, true))
+        assertTrue(Status.acceptsSwitch(Status.Kind.PROBLEM, false))
+    }
+
     @Test fun lastThirtyDaysEndToday() {
         val kyiv = ZoneId.of("Europe/Kyiv")
         val days = Usage.lastDays(1_794_484_800_000L, 30, kyiv)

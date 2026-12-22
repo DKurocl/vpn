@@ -89,7 +89,6 @@ object Health {
         val transport = underlyingTransport()
         _check.value = Check(State.CHECKING, transport)
         job = scope.launch {
-            Widgets.refresh(app)
             delay(700)
             val expected = Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.host
             val result = runCatching { inspect(expected, transport) }.getOrElse {
@@ -106,7 +105,6 @@ object Health {
                     else -> "Check: ${result.message}"
                 },
             )
-            Widgets.refresh(app)
         }
     }
 
@@ -220,9 +218,24 @@ object Status {
         Kind.CHECKING -> "Checking"
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Check"
-        Kind.DISCONNECTING -> "Off"
+        Kind.DISCONNECTING -> "Stopping"
         Kind.PAUSED -> "Paused"
     }
 
     val Kind.on get() = this == Kind.PROTECTED || this == Kind.CHECKING || this == Kind.PROBLEM
+
+    /** The switch reflects the requested state. Only PROTECTED means the route was verified. */
+    val Kind.switchOn get() = on || this == Kind.CONNECTING
+
+    fun acceptsSwitch(k: Kind, requested: Boolean) =
+        k != Kind.SETUP && k != Kind.DISCONNECTING && requested != k.switchOn
+
+    fun action(k: Kind) = when (k) {
+        Kind.SETUP -> "Import profile"
+        Kind.OFF -> "Connect"
+        Kind.PAUSED -> "Resume now"
+        Kind.CONNECTING -> "Cancel"
+        Kind.DISCONNECTING -> "Stopping"
+        Kind.PROTECTED, Kind.CHECKING, Kind.PROBLEM -> "Disconnect"
+    }
 }

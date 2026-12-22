@@ -21,7 +21,11 @@ object Prefs {
 
     /** Wi-Fi names where the VPN goes off (NetworkRules). */
     fun trustedWifi(ctx: Context): Set<String> = p(ctx).getStringSet("trusted_wifi", emptySet())!!.toSet()
-    fun setTrustedWifi(ctx: Context, v: Set<String>) = p(ctx).edit().putStringSet("trusted_wifi", v).apply()
+    fun setTrustedWifi(ctx: Context, v: Set<String>) {
+        val edit = p(ctx).edit().putStringSet("trusted_wifi", v)
+        if (v.isEmpty()) edit.remove("off_by_rule")
+        edit.apply()
+    }
     fun protectElsewhere(ctx: Context) = p(ctx).getBoolean("protect_elsewhere", false)
     fun setProtectElsewhere(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("protect_elsewhere", v).apply()
     /** The VPN is off because a trusted Wi-Fi turned it off: leaving it brings the VPN back. */

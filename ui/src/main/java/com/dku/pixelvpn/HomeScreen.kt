@@ -15,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
 import com.dku.pixelvpn.Status.on
+import com.dku.pixelvpn.Status.switchOn
 import ua.olex.family.*
 import ua.olex.family.Status as Tone
 
@@ -32,6 +33,7 @@ data class HomeState(
     val allowLan: Boolean = false,
     val trustedCount: Int = 0,
     val protectElsewhere: Boolean = false,
+    val offByRule: Boolean = false,
 )
 
 @Composable
@@ -71,9 +73,8 @@ fun HomeScreen(
                 RouteButton(s.kind, tone, headline, retry = failure != null) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
-                        Kind.OFF, Kind.PAUSED -> onUseVpn(true)
-                        Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED, Kind.PROBLEM -> onUseVpn(false)
                         Kind.DISCONNECTING -> Unit
+                        else -> onUseVpn(!s.kind.switchOn)
                     }
                 }
                 Text(
@@ -129,7 +130,7 @@ fun HomeScreen(
 @Composable
 private fun subtitle(s: HomeState): String = when (s.kind) {
     Kind.SETUP -> "Choose a WireGuard .conf file. Your profile stays encrypted on this phone."
-    Kind.OFF -> "Connect to your WireGuard server"
+    Kind.OFF -> if (s.offByRule) "VPN turned off on trusted Wi-Fi" else "Connect to your WireGuard server"
     Kind.CONNECTING -> "Reaching your WireGuard server"
     Kind.DISCONNECTING -> "Closing the tunnel"
     Kind.CHECKING -> "Verifying your public IP and DNS"
