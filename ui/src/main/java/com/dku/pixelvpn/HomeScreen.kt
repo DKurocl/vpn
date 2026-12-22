@@ -7,10 +7,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
@@ -49,25 +51,31 @@ internal fun HomeState.tone(): StatusColors {
 @Composable
 fun HomeScreen(
     s: HomeState,
-    onToggle: () -> Unit = {}, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
-    onDetails: () -> Unit = {}, onRetry: () -> Unit = {}, onDismissError: () -> Unit = {},
-    onPause: (Int) -> Unit = {}, onResume: () -> Unit = {}, onCheck: () -> Unit = {},
+    onUseVpn: (Boolean) -> Unit = {}, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
+    onDetails: () -> Unit = {}, onDismissError: () -> Unit = {},
+    onPause: (Int) -> Unit = {}, onCheck: () -> Unit = {},
     onApps: () -> Unit = {}, onNetworks: () -> Unit = {},
 ) {
     val active = s.kind.on
     PageScaffold("VPN", null, actions = { HeaderAction(Glyph.SETTINGS, "Settings", onSettings) },
-        onRefresh = if (active) onCheck else null, busy = s.kind == Kind.CHECKING) {
+        onRefresh = onCheck, busy = s.kind == Kind.CHECKING, refreshEnabled = active && s.kind != Kind.CHECKING) {
         val tone = s.tone()
         val failure = s.error.takeIf { s.kind == Kind.OFF }
-        val primary = when {
-            failure != null -> onRetry
-            s.kind == Kind.SETUP -> onImport
-            s.kind == Kind.PAUSED -> onResume
-            else -> onToggle
+        if (s.kind != Kind.SETUP) {
+            val context = LocalContext.current
+            // Pausing keeps the scheduled reconnect. Turning the switch off cancels it.
+            MainSwitchBar(
+                "Use VPN", checked = active || s.kind == Kind.CONNECTING || s.kind == Kind.PAUSED,
+                modifier = Modifier.semantics {
+                    if (s.kind == Kind.PAUSED) stateDescription = "Paused. Turn off to cancel automatic resume."
+                },
+                enabled = s.kind != Kind.DISCONNECTING,
+                feedback = { Haptics.cue(context, Haptics.Cue.TAP) }, onChange = onUseVpn,
+            )
         }
-        HeroCard(container = tone.paper) {
+        HeroCard(container = Surfaces.page) {
             val center = Modifier.align(Alignment.CenterHorizontally)
-            ShieldButton(s.kind, tone, primary)
+            RouteIllustration(s.kind, tone)
             Text(
                 when {
                     failure != null -> "Couldn't connect"
@@ -75,42 +83,27 @@ fun HomeScreen(
                     else -> Status.headline(s.kind)
                 },
                 center.semantics { liveRegion = LiveRegionMode.Polite },
-                color = tone.ink, textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineMediumEmphasized,
             )
             if (s.kind == Kind.PAUSED) {
                 RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
-                    MaterialTheme.typography.displaySmallEmphasized, center, color = tone.ink, tabular = true)
+                    MaterialTheme.typography.displaySmallEmphasized, center, color = tone.accent, tabular = true)
             }
             Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
-                color = tone.ink, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(2.dp))
-            // The status palette also supplies the button ink so wallpaper hues cannot obscure a warning.
-            val colors = MaterialTheme.colorScheme.copy(
-                primary = tone.accent, onPrimary = tone.onAccent,
-                secondaryContainer = tone.ink.copy(alpha = .10f), onSecondaryContainer = tone.ink,
-            )
-            MaterialTheme(colorScheme = colors) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        failure != null -> {
-                            FamilyButton("Try again", onRetry, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
-                            FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
-                        }
-                        s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, kind = ButtonKind.PRIMARY, glyph = Glyph.FOLDER_OPEN)
-                        s.kind == Kind.PAUSED -> FamilyButton("Resume now", onResume, kind = ButtonKind.PRIMARY, glyph = Glyph.PLAY_ARROW)
-                        s.kind == Kind.OFF -> FamilyButton("Connect", onToggle, kind = ButtonKind.PRIMARY, glyph = Glyph.POWER_SETTINGS_NEW)
-                        s.kind == Kind.CONNECTING -> FamilyButton("Cancel", onToggle, glyph = Glyph.CLOSE)
-                        s.kind == Kind.DISCONNECTING -> FamilyButton("Disconnect", onToggle, glyph = Glyph.POWER_SETTINGS_NEW, busy = true)
-                        else -> {
-                            if (s.kind == Kind.PROBLEM) {
-                                if (s.check.portal) FamilyButton("Pause to sign in", { onPause(5) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
-                                else FamilyButton("Check again", onCheck, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
-                            } else PauseButton(onPause)
-                            FamilyButton("Disconnect", onToggle, glyph = Glyph.POWER_SETTINGS_NEW)
-                        }
-                    }
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            when {
+                failure != null -> FlowRow(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    FamilyButton("Try again", { onUseVpn(true) }, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
+                    FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
                 }
+                s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, center, ButtonKind.PRIMARY, Glyph.FOLDER_OPEN)
+                s.kind == Kind.PAUSED -> FamilyButton("Resume now", { onUseVpn(true) }, center, ButtonKind.PRIMARY, Glyph.PLAY_ARROW)
+                s.kind == Kind.PROBLEM && s.check.portal ->
+                    FamilyButton("Pause to sign in", { onPause(5) }, center, ButtonKind.PRIMARY, Glyph.PAUSE)
+                s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, center, ButtonKind.PRIMARY, Glyph.REFRESH)
+                active -> PauseButton(onPause, center)
             }
         }
         if (s.kind == Kind.SETUP) {
@@ -126,10 +119,10 @@ fun HomeScreen(
                     FamilyButton("Dismiss", onDismissError)
                 }
             }
-            if (active && s.live != null) TrafficCard(s.live, s.now, onDetails)
+            if (active && s.live != null) TrafficCard(s.live, s.now, compact = true)
             FamilyGroup(null, listOf(
                 { FamilyRow(it, if (active) "Connection details" else "Data usage",
-                    if (active && s.live != null) "${Format.bytes(s.live.rx + s.live.tx)} this session · ${Format.bytes(s.monthBytes)} this month"
+                    if (active && s.live != null) "${Format.bytes(s.live.rx + s.live.tx)} this session"
                     else "${Format.bytes(s.monthBytes)} this month",
                     leading = { EntryIcon(Glyph.SPEED) }, onClick = onDetails) },
                 { FamilyRow(it, "App exclusions", exclusions(s.bypassCount),
@@ -151,7 +144,7 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
     Kind.PROTECTED -> s.routeSummary()
     Kind.PROBLEM -> if (s.check.portal) "Pause for 5 minutes to open the sign-in page. VPN resumes automatically."
         else s.check.message ?: "Your route could not be verified."
-    Kind.PAUSED -> "Resumes at ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.pauseUntil))}"
+    Kind.PAUSED -> "Resumes at ${localTime(s.pauseUntil)}"
 }
 
 @Composable
@@ -163,10 +156,10 @@ internal fun HomeState.routeSummary(): String {
 }
 
 @Composable
-private fun PauseButton(onPause: (Int) -> Unit) {
+private fun PauseButton(onPause: (Int) -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        FamilyButton("Pause", { open = true }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
+    Box(modifier) {
+        FamilyButton("Pause VPN", { open = true }, glyph = Glyph.PAUSE)
         FamilyMenu(open, { open = false }, listOf("5 minutes", "15 minutes", "1 hour")) { index ->
             open = false
             onPause(listOf(5, 15, 60)[index])

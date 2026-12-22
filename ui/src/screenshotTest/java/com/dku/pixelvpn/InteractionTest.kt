@@ -2,16 +2,69 @@ package com.dku.pixelvpn
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import ua.olex.family.FamilyTheme
 
 class InteractionTest : GalleryFixture() {
+    @Test fun mainSwitchKeepsItsBoundsAcrossConnectionPhases() {
+        var kind by mutableStateOf(Status.Kind.OFF)
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(kind, protectedCheck, live, now = NOW),
+                    onUseVpn = { kind = if (it) Status.Kind.CONNECTING else Status.Kind.DISCONNECTING })
+            }
+        }
+        val control = compose.onNodeWithText("Use VPN")
+        control.assertIsOff().assertHeightIsEqualTo(72.dp).assertWidthIsEqualTo(416.dp)
+        val initial = control.fetchSemanticsNode()
+        val initialBounds = initial.boundsInRoot
+        compose.mainClock.autoAdvance = false
+        control.performClick()
+        compose.runOnIdle { assertEquals(Status.Kind.CONNECTING, kind) }
+        for (phase in listOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED)) {
+            if (phase != Status.Kind.CONNECTING) compose.runOnIdle { kind = phase }
+            repeat(16) {
+                compose.mainClock.advanceTimeByFrame()
+                val current = control.fetchSemanticsNode()
+                assertEquals(initial.id, current.id)
+                assertEquals(initialBounds, current.boundsInRoot)
+            }
+            control.assertIsOn()
+        }
+        compose.mainClock.autoAdvance = true
+        control.performClick()
+        control.assertIsOff().assertIsNotEnabled()
+    }
+
+    @Test fun turnOffWhilePausedCancelsResume() {
+        var command: Boolean? = null
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(Status.Kind.PAUSED, now = NOW, pauseUntil = NOW + 300_000),
+                    onUseVpn = { command = it })
+            }
+        }
+        compose.onNodeWithText("Use VPN").assertIsOn().performClick()
+        compose.runOnIdle { assertEquals(false, command) }
+    }
+
+    @Test fun setupUsesImportInsteadOfAnInactiveSwitch() {
+        var imports = 0
+        compose.setContent {
+            FamilyTheme { HomeScreen(HomeState(Status.Kind.SETUP), onImport = { imports++ }) }
+        }
+        compose.onNodeWithText("Use VPN").assertDoesNotExist()
+        compose.onNodeWithText("Import profile").performClick()
+        compose.runOnIdle { assertEquals(1, imports) }
+    }
+
     @Test fun recheckDoesNotReconnect() {
         var checks = 0
         compose.setContent {
             FamilyTheme {
-                HomeScreen(HomeState(Status.Kind.PROBLEM), onToggle = { error("Unexpected VPN toggle") },
+                HomeScreen(HomeState(Status.Kind.PROBLEM), onUseVpn = { error("Unexpected VPN toggle") },
                     onCheck = { checks++ })
             }
         }
@@ -25,10 +78,10 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme {
                 val kind = if (minutes == 0) Status.Kind.PROTECTED else Status.Kind.PAUSED
                 HomeScreen(HomeState(kind, protectedCheck, now = NOW, pauseUntil = NOW + minutes * 60_000),
-                    onPause = { minutes = it }, onResume = { minutes = 0 })
+                    onPause = { minutes = it }, onUseVpn = { if (it) minutes = 0 })
             }
         }
-        compose.onNodeWithText("Pause").performClick()
+        compose.onNodeWithText("Pause VPN").performClick()
         compose.onNodeWithText("15 minutes").performClick()
         compose.onNodeWithContentDescription("15:00").assertExists()
         compose.onNodeWithText("Resume now").performClick()

@@ -2,6 +2,7 @@
 
 package com.dku.pixelvpn
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -20,13 +21,22 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.on
 import ua.olex.family.*
-import java.text.DateFormat
 import java.util.Date
+
+@Composable
+internal fun localTime(timestamp: Long): String {
+    val context = LocalContext.current
+    val use24Hour = DateFormat.is24HourFormat(context)
+    return remember(context, timestamp, use24Hour) {
+        DateFormat.getTimeFormat(context).format(Date(timestamp)).replace(' ', '\u00a0')
+    }
+}
 
 @Composable
 fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
@@ -47,7 +57,7 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
                     s.kind == Status.Kind.PROTECTED -> s.routeSummary()
                     else -> "Could not verify this route."
                 }, color = tone.ink)
-                if (!checking && c.at > 0) Text("Checked at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(c.at))}",
+                if (!checking && c.at > 0) Text("Checked at ${localTime(c.at)}",
                     style = MaterialTheme.typography.bodyMedium, color = tone.ink)
             }
             val pending = if (checking) "Checking…" else "Unavailable"
@@ -64,7 +74,6 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
                 TrafficCard(live, s.now)
                 FamilyGroup("This session", listOf(
                     { FamilyRow(it, "Network", c.transport ?: "Unknown") },
-                    { FamilyRow(it, "Connected for", Format.duration(s.now - live.since)) },
                     { FamilyRow(it, "Downloaded", Format.bytes(live.rx)) },
                     { FamilyRow(it, "Uploaded", Format.bytes(live.tx)) },
                     { FamilyRow(it, "Last handshake", live.handshakeAt?.let { at -> Format.ago(s.now - at) } ?: "Not yet") },
@@ -84,13 +93,11 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
 }
 
 @Composable
-internal fun TrafficCard(live: Vpn.Live, now: Long, onDetails: (() -> Unit)? = null) {
+internal fun TrafficCard(live: Vpn.Live, now: Long, compact: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val end = maxOf(now, live.history.lastOrNull()?.at ?: now)
     val points = remember(live.history, end) { Rates.recent(live.history, end) }
-    val modifier = if (onDetails == null) Modifier else Modifier.cardPress().then(
-        Modifier.semantics { onClick("Connection details", null) })
-    val body: @Composable () -> Unit = {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(UiTokens.outerCorner), Surfaces.card) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Connected for", style = MaterialTheme.typography.titleMedium)
@@ -110,7 +117,7 @@ internal fun TrafficCard(live: Vpn.Live, now: Long, onDetails: (() -> Unit)? = n
                     Legend("Upload", latest?.up, cs.tertiary, Modifier.weight(1f))
                 }
             }
-            Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(if (compact) 44.dp else 96.dp)) {
                 val peak = (points.maxOfOrNull { maxOf(it.down, it.up) } ?: 0L).coerceAtLeast(16_000L)
                 val bottom = size.height - 4.dp.toPx()
                 drawLine(cs.outlineVariant, Offset(0f, bottom), Offset(size.width, bottom), 1.dp.toPx())
@@ -138,15 +145,12 @@ internal fun TrafficCard(live: Vpn.Live, now: Long, onDetails: (() -> Unit)? = n
                 trace(cs.primary) { it.down }
                 trace(cs.tertiary) { it.up }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (!compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("60 s ago", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Text("Now", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
     }
-    val shape = RoundedCornerShape(UiTokens.outerCorner)
-    if (onDetails == null) Surface(Modifier.fillMaxWidth(), shape, Surfaces.card, content = body)
-    else Surface(onClick = onDetails, modifier = modifier.fillMaxWidth(), shape = shape, color = Surfaces.card, content = body)
 }
 
 @Composable

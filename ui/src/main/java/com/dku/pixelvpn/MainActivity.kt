@@ -89,8 +89,13 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // Only while the app is on screen: a minimised app has no clock to move.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(lifecycle, phase) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1000)
+            }
+        }
     }
     val month = remember(now / 5000, phase) { Prefs.usage(ctx, Usage.monthKey(now)) }
     val days = remember(now / 5000, phase) { Usage.lastDays(now, 30).map { Prefs.usageDay(ctx, it) } }
@@ -212,11 +217,11 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         PageHost(route, ::parent, { it?.let { path -> 1 + path.count { ch -> ch == '/' } } ?: 0 }, ::back) { path ->
             when (path?.let { Page.valueOf(it.substringAfterLast('/')) } ?: Page.HOME) {
                 Page.HOME -> HomeScreen(
-                    home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
+                    home, onUseVpn = ::turn,
                     onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
-                    onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
+                    onDetails = { open(Page.DETAILS) }, onDismissError = Vpn::clearError,
                     onPause = { m -> askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
-                    onResume = { turn(true) }, onCheck = Health::check,
+                    onCheck = Health::check,
                     onApps = { open(Page.APPS) }, onNetworks = { open(Page.NETWORKS) },
                 )
                 Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)

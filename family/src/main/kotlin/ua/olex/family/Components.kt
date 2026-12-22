@@ -308,7 +308,7 @@ fun PageScaffold(
     /** False for a page whose content scrolls by itself (a lazy list): the page then gives it the room left and does not scroll. */
     scroll: Boolean = true,
     /** Pull down to refresh, as Google's apps do, instead of a refresh button. [busy] is the work it started still running. */
-    onRefresh: (() -> Unit)? = null, busy: Boolean = false,
+    onRefresh: (() -> Unit)? = null, busy: Boolean = false, refreshEnabled: Boolean = true,
     /** A line of context under the title; only a root page has one. */
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -363,7 +363,7 @@ fun PageScaffold(
                     pulled = false
                 }
                 val state = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-                androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = pulled, onRefresh = { haptics.tick(); pulled = true; onRefresh() }, state = state,
+                androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = pulled, enabled = refreshEnabled, onRefresh = { haptics.tick(); pulled = true; onRefresh() }, state = state,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     indicator = { androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(state = state, isRefreshing = pulled, modifier = Modifier.align(Alignment.TopCenter)) },
                 ) { page(Modifier.fillMaxSize()) }
@@ -467,14 +467,16 @@ fun FamilyChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
 
 /** Android's main switch: the one on/off a whole page depends on, a tall pill in the primary container above the other settings. */
 @Composable
-fun MainSwitchBar(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun MainSwitchBar(
+    title: String, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
+    feedback: (Boolean) -> Unit = rememberHaptics()::toggle, onChange: (Boolean) -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
-    val haptics = rememberHaptics()
     val press = remember { MutableInteractionSource() }
     Surface(
-        onClick = { haptics.toggle(!checked); onChange(!checked) },
+        onClick = { feedback(!checked); onChange(!checked) },
         enabled = enabled, shape = RoundedCornerShape(36.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, interactionSource = press,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { role = Role.Switch; toggleableState = ToggleableState(checked) },
+        modifier = modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { role = Role.Switch; toggleableState = ToggleableState(checked) },
     ) {
         Row(Modifier.padding(start = 28.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), modifier = Modifier.weight(1f))

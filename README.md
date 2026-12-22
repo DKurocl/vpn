@@ -7,8 +7,9 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 ## What it does
 
 - **Connection.** The route from phone to server runs through the central shield. A dotted line
-  becomes solid and the shield gains a check when the exit IP is verified. Tap the shield or use
-  the labelled controls. Pull down to check again. App exclusions and network rules open from Home.
+  becomes solid and the shield gains a check when the exit IP is verified. Use the main switch to connect
+  or turn VPN off. The shield only shows status. Pull down to check again. App exclusions and network
+  rules open from Home.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
   through the server: exit IP (Cloudflare trace, ipify fallback), city, DNS, IPv6 and latency.
 - **Live numbers.** Download and upload speed, time connected, this session and this month (against
@@ -17,7 +18,8 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
   suggested. Everything else goes through the server.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
 - **Pause.** 5, 15 or 60 minutes, counting down in the status bar (Live Update), back on by itself.
-  On hotel and station Wi-Fi the app sees the sign-in page and offers "Pause to sign in".
+  Turn off Use VPN during a pause to cancel automatic resume. On hotel and station Wi-Fi the app
+  detects the sign-in page and offers "Pause to sign in".
 - **Blocked ports.** When a network blocks WireGuard's port, the app tries UDP 443, then 53, and
   remembers what got through. One-time server setup: `server/alt-ports.sh` (see the script header).
 - **Heads-up.** A notification when the VPN goes off without being asked to, with Reconnect.
