@@ -6,13 +6,13 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 
 ## What it does
 
-- **One control.** The shape in the middle is the switch and the state: a quiet circle when off; it
-  morphs through Material's expressive shapes and turns while connecting; it settles into a scalloped
-  seal with a shield-check when protection is confirmed; a warning gem when something is wrong.
+- **Connection.** The route from phone to server runs through the central shield. A dotted line
+  becomes solid and the shield gains a check when the exit IP is verified. Tap the shield or use
+  the labelled controls. Pull down to check again. App exclusions and network rules open from Home.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
   through the server: exit IP (Cloudflare trace, ipify fallback), city, DNS, IPv6 and latency.
 - **Live numbers.** Download and upload speed, time connected, this session and this month (against
-  Oracle's free 10 TB), a one-minute traffic graph and the last 30 days on Connection.
+  Oracle's free 10 TB), a timestamped one-minute traffic graph and 30 days of usage.
 - **Apps that skip the VPN.** For banks and services that refuse a foreign IP; Ukrainian apps are
   suggested. Everything else goes through the server.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
@@ -34,7 +34,15 @@ and without the VPN, at no cost in battery or memory, so the app has no ad switc
 
 ## Build
 
-`gradle :ui:assembleDebug` (Gradle 9.9.1, SDK 37). CI (`.github/workflows/build.yml`) runs unit tests,
+`./gradlew :ui:assembleDebug` (Gradle 9.9.1, SDK 37.1). CI (`.github/workflows/build.yml`) runs unit tests,
 lint, JVM renders against goldens (`-Pscreenshots=true`, `-PrecordGoldens=true` to update) and a cold
 start on an emulator; with the owner key in the secrets (`HUSH_KEYSTORE_B64`, `HUSH_KEYSTORE_PASSWORD`,
 `HUSH_KEY_ALIAS`, `HUSH_KEY_PASSWORD`) every `main` build is a signed GitHub release for Obtainium.
+
+## UI checks
+
+Use `./gradlew lint test assembleDebug :ui:lintRelease` and
+`./gradlew :ui:testDebugUnitTest -Pscreenshots=true`. The second command exercises the controls
+and compares Robolectric captures with reviewed images, including 360 dp at 100% and 200% in both themes.
+Use `gradlew.bat` on Windows. Device accessibility checks run with `:ui:connectedDebugAndroidTest`.
+The shared `:family` module supplies the theme, page stack, controls, and motion tests.

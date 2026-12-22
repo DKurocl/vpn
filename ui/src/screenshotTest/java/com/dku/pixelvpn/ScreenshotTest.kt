@@ -26,8 +26,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w448dp-h960dp-night-xxhdpi")
-class ScreenshotTest {
-    private companion object { const val NOW = 1_794_484_800_000L }
+abstract class GalleryFixture {
+    protected companion object { const val NOW = 1_794_484_800_000L }
 
     @get:Rule(order = 0) val optIn = TestRule { base, _ ->
         object : Statement() {
@@ -36,7 +36,7 @@ class ScreenshotTest {
     }
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun save(name: String, view: View = compose.activity.findViewById(android.R.id.content), background: Int? = null) {
+    protected fun save(name: String, view: View = compose.activity.findViewById(android.R.id.content), background: Int? = null) {
         val dir = File(System.getProperty("screenshotDir")!!).apply { mkdirs() }
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).also { c -> background?.let(c::drawColor) }.also(view::draw)
@@ -44,27 +44,38 @@ class ScreenshotTest {
         Goldens.check(name, bitmap)
     }
 
-    /** [moving]: a screen that never settles (connecting); its frame at that moment is drawn. */
-    private fun shoot(name: String, moving: Long? = null, content: @Composable () -> Unit) {
-        if (moving != null) compose.mainClock.autoAdvance = false
-        compose.setContent { AppTheme(dynamic = false) { content() } }
-        if (moving != null) { compose.mainClock.advanceTimeBy(moving); save(name); return }
+    protected fun shoot(name: String, content: @Composable () -> Unit) {
+        compose.setContent { ua.olex.family.FamilyTheme { content() } }
         compose.mainClock.advanceTimeBy(3_000)
         compose.waitForIdle()
         save(name)
     }
 
-    private val protectedCheck = Health.Check(
+    protected val protectedCheck = Health.Check(
         Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Frankfurt, Germany", "Frankfurt", true, "Blocked", 31, at = NOW,
     )
-    private val live = Vpn.Live(
+    protected val live = Vpn.Live(
         rxRate = 2_400_000, txRate = 180_000, rx = 812_000_000, tx = 44_000_000, since = NOW - 5_420_000, handshakeAt = NOW - 41_000,
-        history = List(60) { i -> (1_000_000L + 900_000L * kotlin.math.sin(i / 6.0).toLong() + i * 25_000L) to (90_000L + (i % 7) * 20_000L) },
+        history = List(60) { i ->
+            Rates.Sample(1_000_000L + (800_000 * kotlin.math.sin(i / 3.0)).toLong() + i * 15_000L,
+                90_000L + (i % 7) * 45_000L, NOW - (59 - i) * 1000L)
+        },
     )
 
+    protected val days = List(30) { i -> if (i % 9 == 4) 0L else 400_000_000L + (i * 731_000_000L) % 4_200_000_000L }
+}
+
+class ScreenshotTest : GalleryFixture() {
     @Test fun setup() = shoot("home-setup") { HomeScreen(HomeState(Status.Kind.SETUP, now = NOW)) }
     @Test fun off() = shoot("home-off") { HomeScreen(HomeState(Status.Kind.OFF, monthBytes = 48_300_000_000, now = NOW)) }
-    @Test fun connecting() = shoot("home-connecting", moving = 1_150) { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
+    @Test fun disconnecting() = shoot("home-disconnecting") { HomeScreen(HomeState(Status.Kind.DISCONNECTING, now = NOW)) }
+
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Test fun narrow() = shoot("home-narrow") {
+        HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, now = NOW))
+    }
+
+    @Test fun connecting() = shoot("home-connecting") { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
     @Test fun protectedHome() = shoot("home-protected") {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
     }
@@ -82,8 +93,6 @@ class ScreenshotTest {
     @Test fun protectedLargeFont() = shoot("home-protected-font-200") {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
     }
-
-    private val days = List(30) { i -> if (i % 9 == 4) 0L else 400_000_000L + (i * 731_000_000L) % 4_200_000_000L }
 
     @Test fun details() = shoot("page-details") {
         DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})

@@ -21,8 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import ua.olex.family.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -30,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -43,7 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG, VIBRATIONS }
+private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG, VIBRATIONS, NETWORKS, PROFILE }
 
 class MainActivity : ComponentActivity() {
     /** From a launcher shortcut or the widget: "on" or "off". */
@@ -51,12 +49,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A fresh start opens with the shield coming alive (Intro); a recreated activity has no splash.
-        if (savedInstanceState == null) Intro.prepare()
-        Intro.install(this)
+        val reveal = RevealState(if (savedInstanceState == null) 0f else 1f)
+        if (savedInstanceState == null) SplashHandoff.install(this, reveal)
         enableEdgeToEdge()
         shortcut.value = intent?.getStringExtra(EXTRA_TURN)
-        setContent { AppTheme { Root(shortcut.value) { shortcut.value = null } } }
+        setContent {
+            FamilyTheme {
+                Box(Modifier.splashReveal(reveal)) { Root(shortcut.value) { shortcut.value = null } }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -73,10 +74,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val show: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    val messages = remember { Messages() }
+    val show: (String) -> Unit = messages::show
 
     val phase by Vpn.phase.collectAsStateWithLifecycle()
     val check by Health.check.collectAsStateWithLifecycle()
@@ -92,13 +92,8 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     }
-    var month by remember { mutableLongStateOf(0L) }
-    var days by remember { mutableStateOf(emptyList<Long>()) }
-    LaunchedEffect(now / 5000, phase) {
-        val t = System.currentTimeMillis()
-        month = Prefs.usage(ctx, Usage.monthKey(t))
-        days = Usage.lastDays(t, 30).map { Prefs.usageDay(ctx, it) }
-    }
+    val month = remember(now / 5000, phase) { Prefs.usage(ctx, Usage.monthKey(now)) }
+    val days = remember(now / 5000, phase) { Usage.lastDays(now, 30).map { Prefs.usageDay(ctx, it) } }
 
     // Felt, not only seen: each change of state has its own cue (Haptics).
     // "Protected" is felt once per connection, not on every later re-check of the route.
@@ -116,9 +111,13 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         lastKind = kind
     }
 
-    var stack by rememberSaveable { mutableStateOf(listOf(Page.HOME.name)) }
-    fun open(p: Page) { if (stack.last() != p.name) stack = stack + p.name }
-    fun back() { if (stack.size > 1) stack = stack.dropLast(1) }
+    // Both Home and Settings can open the same page. Keep its parent in the saved route.
+    var route by rememberSaveable { mutableStateOf<String?>(null) }
+    fun parent(path: String?) = path?.substringBeforeLast('/', "")?.ifEmpty { null }
+    fun open(p: Page) {
+        if (route?.substringAfterLast('/') != p.name) route = route?.let { "$it/${p.name}" } ?: p.name
+    }
+    fun back() { route = parent(route) }
 
     // ---- turning on: Android's VPN consent first, once -------------------------------------
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -127,11 +126,14 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     }
     // Notifications only say something when it matters (pause countdown, VPN went off); ask once.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    // Network rules: trusted Wi-Fi names and "Protect on other networks".
+    // Network rules use the current Wi-Fi name only with precise location access.
     var trusted by remember { mutableStateOf(Prefs.trustedWifi(ctx)) }
     var protectElsewhere by remember { mutableStateOf(Prefs.protectElsewhere(ctx)) }
-    var wifiName by remember { mutableStateOf(NetworkRules.ssid(ctx)) }
-    val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { wifiName = NetworkRules.ssid(ctx) }
+    var wifiName by remember { mutableStateOf<String?>(null) }
+    val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        wifiName = NetworkRules.ssid(ctx)
+        if (wifiName == null) show("Check that location is on and precise location is allowed.")
+    }
     fun rulesChanged() {
         NetworkRules.register(ctx)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { NetworkRules.apply(ctx) }
@@ -143,12 +145,12 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
         notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     fun turn(on: Boolean) {
-        Haptics.cue(ctx, Haptics.Cue.TAP)
-        if (on) askNotificationsOnce()
         if (!on) { scope.launch { Vpn.turn(false) }; return }
         val ask = Vpn.permissionIntent(ctx)
         if (ask != null) consent.launch(ask) else scope.launch { Vpn.turn(true) }
     }
+    // Ask for notifications after Android has finished the VPN consent flow.
+    LaunchedEffect(phase) { if (phase == Vpn.Phase.ON) askNotificationsOnce() }
     LaunchedEffect(shortcut, phase) {
         if (shortcut != null && phase != Vpn.Phase.NO_PROFILE) { turn(shortcut == "on"); onShortcutDone() }
     }
@@ -186,69 +188,94 @@ private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     val clipboard = LocalClipboard.current
 
-    val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days, remember(phase, check) { Prefs.port(ctx) })
-    CompositionLocalProvider(LocalMessages provides show) {
-        Box(Modifier.fillMaxSize()) {
-            PageStack(stack, onPop = ::back) { page ->
-                when (Page.valueOf(page)) {
-                    Page.HOME -> HomeScreen(
-                        home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
-                        onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
-                        onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
-                        onPause = { m -> Haptics.cue(ctx, Haptics.Cue.TAP); askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
-                        onResume = { turn(true) },
-                    )
-                    Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
-                    Page.SETTINGS -> SettingsPage(
-                        SettingsState(
-                            allowLan, bypass.size, remember(phase) { Vpn.systemSettings() },
-                            Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
-                            remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
-                            trusted = trusted, wifiName = wifiName,
-                            wifiUnnamed = wifiName == null && NetworkRules.onWifi(ctx), protectElsewhere = protectElsewhere,
-                        ),
-                        ::back,
-                        onAllowLan = { allowLan = it; Prefs.setAllowLan(ctx, it); Vpn.reapply() },
-                        onTrust = { name -> trusted = trusted + name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
-                        onUntrust = { name -> trusted = trusted - name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
-                        onNameWifi = { locationAccess.launch(android.Manifest.permission.ACCESS_FINE_LOCATION) },
-                        onProtectElsewhere = { on -> protectElsewhere = on; Prefs.setProtectElsewhere(ctx, on); rulesChanged() },
-                        onApps = { open(Page.APPS) },
-                        onAndroidVpn = { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
-                        onReplace = { withFingerprint("Replace profile") { importer.launch(arrayOf("*/*")) } },
-                        onExport = { withFingerprint("Export profile") { exporter.launch("vpn.conf") } },
-                        onTile = {
-                            ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
-                                ComponentName(ctx, VpnTileService::class.java), "VPN",
-                                Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
-                            ) {}
-                        },
-                        onWidget = { AppWidgetManager.getInstance(ctx).requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null) },
-                        onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
-                        onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },
-                    )
-                    Page.VIBRATIONS -> {
-                        var takes by remember { mutableStateOf(Haptics.Cue.entries.associateWith { Prefs.hapticTake(ctx, it.name) }) }
-                        VibrationsContent(takes, remember { Haptics.shaped(ctx) }, onBack = ::back) { cue, take ->
-                            Prefs.setHapticTake(ctx, cue.name, take); takes = takes + (cue to take)
-                            Haptics.play(ctx, cue, Haptics.takes.getValue(cue)[take])
-                        }
-                    }
-                    Page.APPS -> {
-                        LaunchedEffect(Unit) { if (apps == null) apps = withContext(Dispatchers.IO) { launchableApps(ctx) } }
-                        AppsPage(apps, bypass, ::back) { pkg, on ->
-                            bypass = if (on) bypass + pkg else bypass - pkg
-                            Prefs.setBypass(ctx, bypass)
-                            Vpn.reapply()
-                        }
-                    }
-                    Page.LOG -> LogPage(log, ::back,
-                        onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
-                        onClear = Vpn::clearLog)
-                }
-            }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+    val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days,
+        remember(phase, check) { Prefs.port(ctx) }, bypass.size, allowLan, trusted.size, protectElsewhere)
+    var connectedWifi by remember { mutableStateOf(false) }
+    var system by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(route, phase) {
+        if (route?.substringAfterLast('/') == Page.NETWORKS.name) {
+            connectedWifi = NetworkRules.onWifi(ctx)
+            wifiName = if (connectedWifi) NetworkRules.ssid(ctx) else null
         }
+        if (route == Page.SETTINGS.name) system = Vpn.systemSettings()
+        onPauseOrDispose { }
+    }
+    val settings = SettingsState(
+        allowLan, bypass.size, system,
+        Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
+        remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
+        trusted = trusted, wifiName = wifiName,
+        wifiUnnamed = wifiName == null && connectedWifi,
+        protectElsewhere = protectElsewhere,
+    )
+    Box(Modifier.fillMaxSize()) {
+        PageHost(route, ::parent, { it?.let { path -> 1 + path.count { ch -> ch == '/' } } ?: 0 }, ::back) { path ->
+            when (path?.let { Page.valueOf(it.substringAfterLast('/')) } ?: Page.HOME) {
+                Page.HOME -> HomeScreen(
+                    home, onToggle = { turn(!kind.on && kind != Status.Kind.CONNECTING) },
+                    onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
+                    onDetails = { open(Page.DETAILS) }, onRetry = { turn(true) }, onDismissError = Vpn::clearError,
+                    onPause = { m -> askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
+                    onResume = { turn(true) }, onCheck = Health::check,
+                    onApps = { open(Page.APPS) }, onNetworks = { open(Page.NETWORKS) },
+                )
+                Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
+                Page.NETWORKS -> NetworksPage(settings, ::back,
+                    onAllowLan = { allowLan = it; Prefs.setAllowLan(ctx, it); Vpn.reapply() },
+                    onTrust = { name ->
+                        wifiName = NetworkRules.ssid(ctx)
+                        if (wifiName == name) {
+                            trusted = trusted + name
+                            Prefs.setTrustedWifi(ctx, trusted)
+                            rulesChanged()
+                        } else show("Wi-Fi changed. Check the network name and try again.")
+                    },
+                    onUntrust = { name -> trusted = trusted - name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
+                    onNameWifi = { locationAccess.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) },
+                    onProtectElsewhere = { on -> protectElsewhere = on; Prefs.setProtectElsewhere(ctx, on); rulesChanged() },
+                )
+                Page.PROFILE -> ProfilePage(settings.server, ::back,
+                    onImport = {
+                        if (settings.server == null) importer.launch(arrayOf("*/*"))
+                        else withFingerprint("Replace profile") { importer.launch(arrayOf("*/*")) }
+                    },
+                    onExport = { withFingerprint("Export profile") { exporter.launch("vpn.conf") } },
+                )
+                Page.SETTINGS -> SettingsPage(settings, ::back,
+                    onApps = { open(Page.APPS) }, onNetworks = { open(Page.NETWORKS) },
+                    onProfile = { open(Page.PROFILE) },
+                    onAndroidVpn = { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
+                    onTile = {
+                        ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                            ComponentName(ctx, VpnTileService::class.java), "VPN",
+                            Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
+                        ) {}
+                    },
+                    onWidget = { AppWidgetManager.getInstance(ctx).requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null) },
+                    onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
+                    onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },
+                )
+                Page.VIBRATIONS -> {
+                    var takes by remember { mutableStateOf(Haptics.Cue.entries.associateWith { Prefs.hapticTake(ctx, it.name) }) }
+                    VibrationsContent(takes, remember { Haptics.shaped(ctx) }, onBack = ::back) { cue, take ->
+                        Prefs.setHapticTake(ctx, cue.name, take); takes = takes + (cue to take)
+                        Haptics.play(ctx, cue, Haptics.takes.getValue(cue)[take])
+                    }
+                }
+                Page.APPS -> {
+                    LaunchedEffect(Unit) { if (apps == null) apps = withContext(Dispatchers.IO) { launchableApps(ctx) } }
+                    AppsPage(apps, bypass, ::back) { pkg, on ->
+                        bypass = if (on) bypass + pkg else bypass - pkg
+                        Prefs.setBypass(ctx, bypass)
+                        Vpn.reapply()
+                    }
+                }
+                Page.LOG -> LogPage(log, ::back,
+                    onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
+                    onClear = Vpn::clearLog)
+            }
+        }
+        MessageHost(messages, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
     }
 }
 

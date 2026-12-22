@@ -43,7 +43,7 @@ object Vpn {
         val rxRate: Long = 0, val txRate: Long = 0, val rx: Long = 0, val tx: Long = 0,
         val since: Long = 0, val handshakeAt: Long? = null,
         /** The last minute of (down, up) rates, oldest first, for the graph. */
-        val history: List<Pair<Long, Long>> = emptyList(),
+        val history: List<Rates.Sample> = emptyList(),
     )
 
     private lateinit var app: Context
@@ -361,7 +361,7 @@ object Vpn {
                 if (prev != null && reading.tx > prev.tx) lastTxAt = now
                 val handshake = stats.peers().mapNotNull { stats.peer(it)?.latestHandshakeEpochMillis() }.maxOrNull()?.takeIf { it > 0 }
                 _live.update { old ->
-                    val history = ((old?.history ?: emptyList()) + (rxRate to txRate)).takeLast(60)
+                    val history = Rates.recent(old?.history.orEmpty(), now) + Rates.Sample(rxRate, txRate, now)
                     Live(rxRate, txRate, reading.rx, reading.tx, upSince, handshake, history)
                 }
                 prev = reading

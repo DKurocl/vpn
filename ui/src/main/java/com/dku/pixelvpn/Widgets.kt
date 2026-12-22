@@ -70,7 +70,8 @@ object Widgets {
         setCompoundButtonChecked(R.id.w_button, k.on || k == Status.Kind.CONNECTING)
         setImageViewResource(R.id.w_glyph, when {
             k == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
-            k.on -> R.drawable.ic_tile
+            k == Status.Kind.PROTECTED -> R.drawable.ic_tile
+            k == Status.Kind.CHECKING || k == Status.Kind.CONNECTING -> R.drawable.ic_tile_off_still
             k == Status.Kind.PAUSED -> R.drawable.w_glyph_pause
             else -> R.drawable.w_glyph_power
         })
@@ -100,6 +101,9 @@ object Widgets {
             else -> ""
         })
         setTextViewText(R.id.w_subtitle, when {
+            k == Status.Kind.CHECKING -> "Verifying the route"
+            k == Status.Kind.CONNECTING -> "Reaching your server"
+            k == Status.Kind.DISCONNECTING -> "Closing the tunnel"
             k == Status.Kind.PROTECTED -> where.ifEmpty { "Through your server" }
             k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
             k == Status.Kind.SETUP -> "Open to import your profile"

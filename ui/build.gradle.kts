@@ -10,7 +10,7 @@ val screenshots = providers.gradleProperty("screenshots").orNull == "true"
 
 android {
     namespace = "com.dku.pixelvpn"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         // Kept from 0.1/0.2 so Android VPN settings (Always-on) keep pointing at this app.
@@ -35,6 +35,7 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            if (screenshots) it.systemProperty("user.timezone", "UTC")
             it.systemProperty("screenshots", providers.gradleProperty("screenshots").orNull ?: "")
             it.systemProperty("screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
             it.systemProperty("goldenDir", file("src/screenshotTest/goldens").absolutePath)
@@ -60,30 +61,28 @@ android {
 }
 
 dependencies {
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.compose.material3:material3:1.5.0-rc01")
-    implementation("androidx.graphics:graphics-shapes:1.1.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("androidx.appfunctions:appfunctions:1.0.0-rc01")
-    ksp("androidx.appfunctions:appfunctions-compiler:1.0.0-rc01")
+    implementation(libs.wireguard)
+    implementation(project(":family"))
+    implementation(libs.graphics.shapes)
+    implementation(libs.core.ktx)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.coroutines.android)
+    implementation(libs.appfunctions.runtime)
+    ksp(libs.appfunctions.compiler)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     if (screenshots) {
-        testImplementation("org.robolectric:robolectric:4.14.1")
-        testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
-        testImplementation("androidx.compose.ui:ui-test-junit4")
+        testImplementation(libs.robolectric)
+        testImplementation(platform(libs.compose.bom))
+        testImplementation(libs.compose.ui.test.junit4)
     }
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.compose.ui:ui-test-accessibility")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.compose.ui.test.accessibility)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.runner)
+    androidTestImplementation(libs.espresso.core)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 // Owner key from CI secrets (the same four as Earbuds). Without it the debug identity is used.

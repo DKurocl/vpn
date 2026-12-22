@@ -1,0 +1,62 @@
+package com.dku.pixelvpn
+
+import androidx.compose.runtime.*
+import org.junit.Test
+import org.robolectric.annotation.Config
+import ua.olex.family.FamilyTheme
+
+/** Review every destination at phone width, including both palettes and maximum type. */
+class GalleryTest : GalleryFixture() {
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi")
+    fun compact() = gallery("dark")
+
+    @Test @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
+    fun light() = gallery("light")
+
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi", fontScale = 2f)
+    fun large() = gallery("large")
+
+    @Test @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi", fontScale = 2f)
+    fun lightLarge() = gallery("light-large")
+
+    private fun gallery(theme: String) {
+        val state = HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW,
+            days = days, bypassCount = 1, trustedCount = 1, protectElsewhere = true)
+        val settings = SettingsState(bypassCount = 1, server = "192.0.2.1:51820", version = "1.8.5",
+            trusted = setOf("Apartment"), wifiName = "Guest Wi-Fi", protectElsewhere = true)
+        val apps = listOf(AppEntry("com.ftband.mono", "monobank", null, true),
+            AppEntry("org.telegram.messenger", "Telegram", null, false))
+        val pages = listOf("session", "connection", "usage", "settings", "networks", "profile",
+            "apps", "vibrations", "diagnostics", "setup", "off", "checking", "paused", "problem", "portal")
+        var current by mutableStateOf(pages.first())
+        compose.setContent {
+            FamilyTheme {
+                key(current) {
+                    when (current) {
+                        "session" -> HomeScreen(state)
+                        "connection" -> DetailsPage(state, {}, {})
+                        "usage" -> DetailsPage(state.copy(kind = Status.Kind.OFF, live = null), {}, {})
+                        "settings" -> SettingsPage(settings, {})
+                        "networks" -> NetworksPage(settings, {})
+                        "profile" -> ProfilePage(settings.server, {}, {}, {})
+                        "apps" -> AppsPage(apps, setOf(apps.first().pkg), {}) { _, _ -> }
+                        "vibrations" -> VibrationsContent(emptyMap(), true)
+                        "diagnostics" -> LogPage(listOf("12:00:01  Connected", "12:00:03  Route checked"), {}, {}, {})
+                        "setup" -> HomeScreen(HomeState(Status.Kind.SETUP))
+                        "off" -> HomeScreen(state.copy(kind = Status.Kind.OFF, live = null))
+                        "checking" -> HomeScreen(state.copy(kind = Status.Kind.CHECKING, check = Health.Check(Health.State.CHECKING)))
+                        "paused" -> HomeScreen(state.copy(kind = Status.Kind.PAUSED, live = null, pauseUntil = NOW + 300_000))
+                        "problem", "portal" -> HomeScreen(state.copy(kind = Status.Kind.PROBLEM,
+                            check = Health.Check(Health.State.PROBLEM, portal = current == "portal", message = "DNS didn't respond.")))
+                    }
+                }
+            }
+        }
+        pages.forEach { page ->
+            compose.runOnIdle { current = page }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            save("gallery-$theme-$page")
+        }
+    }
+}

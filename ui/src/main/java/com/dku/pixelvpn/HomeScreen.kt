@@ -2,279 +2,174 @@
 
 package com.dku.pixelvpn
 
-import androidx.compose.runtime.key
-import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.dku.pixelvpn.Status.Kind
 import com.dku.pixelvpn.Status.on
+import ua.olex.family.*
+import ua.olex.family.Status as Tone
 
-/** Everything Home shows, as plain values, so tests and renders can pose it. */
 data class HomeState(
-    val kind: Status.Kind,
+    val kind: Kind,
     val check: Health.Check = Health.Check(),
     val live: Vpn.Live? = null,
     val monthBytes: Long = 0,
     val error: String? = null,
     val now: Long = System.currentTimeMillis(),
-    /** When a pause ends (wall clock), 0 when not paused. */
     val pauseUntil: Long = 0,
-    /** Traffic of the last 30 days, oldest first. */
     val days: List<Long> = emptyList(),
-    /** A fallback port in use because this kind of network blocked the profile's own. */
     val port: Int? = null,
+    val bypassCount: Int = 0,
+    val allowLan: Boolean = false,
+    val trustedCount: Int = 0,
+    val protectElsewhere: Boolean = false,
 )
+
+@Composable
+internal fun HomeState.tone(): StatusColors {
+    val cs = MaterialTheme.colorScheme
+    return when {
+        error != null && kind == Kind.OFF -> Tone.bad()
+        kind == Kind.PROTECTED -> Tone.good()
+        kind == Kind.PAUSED || (kind == Kind.PROBLEM && check.portal) -> Tone.warn()
+        kind == Kind.PROBLEM -> Tone.bad()
+        else -> StatusColors(cs.primaryContainer, cs.onPrimaryContainer, cs.primary, cs.onPrimary)
+    }
+}
 
 @Composable
 fun HomeScreen(
     s: HomeState,
     onToggle: () -> Unit = {}, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
     onDetails: () -> Unit = {}, onRetry: () -> Unit = {}, onDismissError: () -> Unit = {},
-    onPause: (Int) -> Unit = {}, onResume: () -> Unit = {},
+    onPause: (Int) -> Unit = {}, onResume: () -> Unit = {}, onCheck: () -> Unit = {},
+    onApps: () -> Unit = {}, onNetworks: () -> Unit = {},
 ) {
-    val cs = MaterialTheme.colorScheme
-    Scaffold(containerColor = Surfaces.page) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                // The same tonal circle as Earbuds' header actions and Settings' back button.
-                HeaderActionButton(HeaderAction(Glyph.SETTINGS, "Settings", onSettings), Modifier.introFade())
-            }
-            Spacer(Modifier.height(40.dp))
-            ShieldButton(s.kind, onClick = if (s.kind == Status.Kind.SETUP) onImport else onToggle)
-            Spacer(Modifier.height(4.dp))
-            AnimatedContent(
-                Status.headline(s.kind), modifier = Modifier.introFade(),
-                transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { -it / 3 }) },
-                label = "headline",
-            ) { text ->
-                Text(text, style = MaterialTheme.typography.displaySmallEmphasized, color = cs.onSurface,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            Spacer(Modifier.height(6.dp))
+    val active = s.kind.on
+    PageScaffold("VPN", null, actions = { HeaderAction(Glyph.SETTINGS, "Settings", onSettings) },
+        onRefresh = if (active) onCheck else null, busy = s.kind == Kind.CHECKING) {
+        val tone = s.tone()
+        val failure = s.error.takeIf { s.kind == Kind.OFF }
+        val primary = when {
+            failure != null -> onRetry
+            s.kind == Kind.SETUP -> onImport
+            s.kind == Kind.PAUSED -> onResume
+            else -> onToggle
+        }
+        HeroCard(container = tone.paper) {
+            val center = Modifier.align(Alignment.CenterHorizontally)
+            ShieldButton(s.kind, tone, primary)
             Text(
-                subtitle(s), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp).introFade(),
+                when {
+                    failure != null -> "Couldn't connect"
+                    s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
+                    else -> Status.headline(s.kind)
+                },
+                center.semantics { liveRegion = LiveRegionMode.Polite },
+                color = tone.ink, textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineMediumEmphasized,
             )
-            Spacer(Modifier.height(24.dp))
-
-            if (s.kind == Status.Kind.PROBLEM && s.check.portal) {
-                // Hotels and stations: their sign-in page cannot open through the tunnel.
-                Surface(shape = RoundedCornerShape(24.dp), color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-                        Text("Pause the VPN for 5 minutes so Android can show this Wi-Fi's sign-in page. It comes back by itself.",
-                            style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer)
-                        TextButton(onClick = { onPause(5) }, modifier = Modifier.align(Alignment.End)) {
-                            Text("Pause to sign in", color = cs.onTertiaryContainer)
+            if (s.kind == Kind.PAUSED) {
+                RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
+                    MaterialTheme.typography.displaySmallEmphasized, center, color = tone.ink, tabular = true)
+            }
+            Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
+                color = tone.ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(2.dp))
+            // The status palette also supplies the button ink so wallpaper hues cannot obscure a warning.
+            val colors = MaterialTheme.colorScheme.copy(
+                primary = tone.accent, onPrimary = tone.onAccent,
+                secondaryContainer = tone.ink.copy(alpha = .10f), onSecondaryContainer = tone.ink,
+            )
+            MaterialTheme(colorScheme = colors) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        failure != null -> {
+                            FamilyButton("Try again", onRetry, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
+                            FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
+                        }
+                        s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, kind = ButtonKind.PRIMARY, glyph = Glyph.FOLDER_OPEN)
+                        s.kind == Kind.PAUSED -> FamilyButton("Resume now", onResume, kind = ButtonKind.PRIMARY, glyph = Glyph.PLAY_ARROW)
+                        s.kind == Kind.OFF -> FamilyButton("Connect", onToggle, kind = ButtonKind.PRIMARY, glyph = Glyph.POWER_SETTINGS_NEW)
+                        s.kind == Kind.CONNECTING -> FamilyButton("Cancel", onToggle, glyph = Glyph.CLOSE)
+                        s.kind == Kind.DISCONNECTING -> FamilyButton("Disconnect", onToggle, glyph = Glyph.POWER_SETTINGS_NEW, busy = true)
+                        else -> {
+                            if (s.kind == Kind.PROBLEM) {
+                                if (s.check.portal) FamilyButton("Pause to sign in", { onPause(5) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
+                                else FamilyButton("Check again", onCheck, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
+                            } else PauseButton(onPause)
+                            FamilyButton("Disconnect", onToggle, glyph = Glyph.POWER_SETTINGS_NEW)
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
             }
-
-            s.error?.let { message ->
-                Surface(shape = RoundedCornerShape(24.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-                        Text(message, style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer)
-                        Row(Modifier.align(Alignment.End)) {
-                            TextButton(onClick = onDismissError) { Text("Dismiss", color = cs.onErrorContainer) }
-                            TextButton(onClick = onRetry) { Text("Try again", color = cs.onErrorContainer) }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-
-            if (s.kind == Status.Kind.SETUP) {
-                Button(onClick = onImport, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes()) {
-                    AppIcon(Glyph.IMPORT, color = LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Import WireGuard profile")
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Choose the .conf file of your server from Files. It stays encrypted on this phone.",
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
-                )
-            }
-
-            AnimatedVisibility(s.kind.on, Modifier.introFade(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    LiveCard(s, onDetails)
-                    Spacer(Modifier.height(16.dp))
-                    PauseButton(onPause)
+        }
+        if (s.kind == Kind.SETUP) {
+            FamilyGroup("Before you connect", listOf(
+                { FamilyRow(it, "One server", "Use its IPv4 address as the WireGuard endpoint.") },
+                { FamilyRow(it, "Full tunnel", "Include 0.0.0.0/0 and ::/0 in AllowedIPs.") },
+                { FamilyRow(it, "Android permission", "Approve the VPN request on your first connection.") },
+            ))
+        } else {
+            if (active && s.error != null) {
+                HeroCard(container = Tone.bad().paper) {
+                    Text(s.error, color = Tone.bad().ink)
+                    FamilyButton("Dismiss", onDismissError)
                 }
             }
-            AnimatedVisibility(s.kind == Status.Kind.PAUSED, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                FilledTonalButton(onClick = onResume, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
-                    AppIcon(Glyph.PLAY, color = LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Resume now")
-                }
-            }
-            AnimatedVisibility(s.kind == Status.Kind.OFF, Modifier.introFade(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                MonthCard(s.monthBytes, onDetails)
-            }
-            Spacer(Modifier.height(24.dp))
+            if (active && s.live != null) TrafficCard(s.live, s.now, onDetails)
+            FamilyGroup(null, listOf(
+                { FamilyRow(it, if (active) "Connection details" else "Data usage",
+                    if (active && s.live != null) "${Format.bytes(s.live.rx + s.live.tx)} this session · ${Format.bytes(s.monthBytes)} this month"
+                    else "${Format.bytes(s.monthBytes)} this month",
+                    leading = { EntryIcon(Glyph.SPEED) }, onClick = onDetails) },
+                { FamilyRow(it, "App exclusions", exclusions(s.bypassCount),
+                    leading = { EntryIcon(Glyph.APPS) }, onClick = onApps) },
+                { FamilyRow(it, "Network rules", networkSummary(s.trustedCount, s.protectElsewhere, s.allowLan),
+                    leading = { EntryIcon(Glyph.WIFI) }, onClick = onNetworks) },
+            ))
         }
     }
 }
 
+@Composable
 private fun subtitle(s: HomeState): String = when (s.kind) {
-    Status.Kind.SETUP -> "Your own WireGuard server, one tap away."
-    Status.Kind.OFF -> "Tap to connect"
-    Status.Kind.CONNECTING -> "Reaching your server…"
-    Status.Kind.DISCONNECTING -> "Closing the tunnel…"
-    Status.Kind.CHECKING -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ").ifEmpty { "Checking the route…" }
-    Status.Kind.PROTECTED -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ")
-    Status.Kind.PROBLEM -> s.check.message ?: "Check the connection."
-    Status.Kind.PAUSED -> "Back on at ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.pauseUntil))}"
+    Kind.SETUP -> "Choose a WireGuard .conf file. Your profile stays encrypted on this phone."
+    Kind.OFF -> "Connect to your WireGuard server"
+    Kind.CONNECTING -> "Reaching your WireGuard server"
+    Kind.DISCONNECTING -> "Closing the tunnel"
+    Kind.CHECKING -> "Verifying your public IP and DNS"
+    Kind.PROTECTED -> s.routeSummary()
+    Kind.PROBLEM -> if (s.check.portal) "Pause for 5 minutes to open the sign-in page. VPN resumes automatically."
+        else s.check.message ?: "Your route could not be verified."
+    Kind.PAUSED -> "Resumes at ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.pauseUntil))}"
 }
 
-/** "Pause" with the three lengths, in Material's expressive menu. */
+@Composable
+internal fun HomeState.routeSummary(): String {
+    val network = listOfNotNull(check.transport, check.latencyMs?.let { "$it\u00a0ms" })
+        .joinToString(" · ").ifEmpty { null }
+    val separator = if (LocalDensity.current.fontScale > 1.3f) "\n" else " · "
+    return listOfNotNull(check.place, network).joinToString(separator).ifEmpty { "Server IP verified" }
+}
+
 @Composable
 private fun PauseButton(onPause: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilledTonalButton(onClick = { open = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
-            AppIcon(Glyph.PAUSE, color = LocalContentColor.current)
-            Spacer(Modifier.width(8.dp))
-            Text("Pause")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(20.dp)) {
-            listOf(5 to "5 minutes", 15 to "15 minutes", 60 to "1 hour").forEach { (m, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPause(m) },
-                    leadingIcon = { AppIcon(Glyph.TIMER, color = MaterialTheme.colorScheme.onSurfaceVariant) })
-            }
+        FamilyButton("Pause", { open = true }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
+        FamilyMenu(open, { open = false }, listOf("5 minutes", "15 minutes", "1 hour")) { index ->
+            open = false
+            onPause(listOf(5, 15, 60)[index])
         }
     }
 }
-
-/** Live numbers under the shield; tapping opens Connection, which grows out of this card. */
-@Composable
-private fun LiveCard(s: HomeState, onDetails: () -> Unit) {
-    val live = s.live ?: Vpn.Live()
-    val origins = LocalPageOrigins.current
-    var bounds by remember { mutableStateOf<Rect?>(null) }
-    Surface(
-        onClick = { origins.mark(bounds); onDetails() }, shape = RoundedCornerShape(PageMotion.CARD_CORNER), color = Surfaces.card,
-        modifier = Modifier.fillMaxWidth().onGloballyPositioned { bounds = it.boundsInRoot() }
-            .semantics(mergeDescendants = true) { contentDescription = "Connection details" },
-    ) {
-        Column(Modifier.padding(vertical = 18.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth()) {
-                Stat(Glyph.DOWN, "Down", Format.rate(live.rxRate), Modifier.weight(1f))
-                Stat(Glyph.UP, "Up", Format.rate(live.txRate), Modifier.weight(1f))
-                Stat(Glyph.TIMER, "Connected", Format.duration(s.now - live.since), Modifier.weight(1f))
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth()) {
-                Stat(Glyph.LATENCY, "Latency", s.check.latencyMs?.let { "$it ms" } ?: "-", Modifier.weight(1f))
-                Stat(Glyph.DATA, "This session", Format.bytes(live.rx + live.tx), Modifier.weight(1f))
-                Stat(Glyph.SERVER, "This month", Format.bytes(s.monthBytes), Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthCard(monthBytes: Long, onDetails: () -> Unit) {
-    if (monthBytes <= 0) return
-    Surface(onClick = onDetails, shape = RoundedCornerShape(PageMotion.CARD_CORNER), color = Surfaces.card, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppIcon(Glyph.DATA, color = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text("This month", style = MaterialTheme.typography.titleMedium)
-                Text("${Format.bytes(monthBytes)} through your server", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/** A number that rolls when it changes, with its icon and label. */
-@Composable
-private fun Stat(glyph: Glyph, label: String, value: String, modifier: Modifier) {
-    Column(modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        AppIcon(glyph, Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary)
-        RollingText(value, MaterialTheme.typography.titleMediumEmphasized)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            autoSize = fitText(MaterialTheme.typography.labelMedium))
-    }
-}
-
-/**
- * Text whose digits roll when they change, each on its own: up when the digit grows, down when
- * it falls, with Material's fast spatial spring. Digits are tabular, so nothing beside them moves.
- * At the largest font sizes the whole line scales down to fit its width instead of being cut.
- */
-@Composable
-fun RollingText(
-    text: String, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier,
-    color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
-) {
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val base = style.copy(fontFeatureSettings = "tnum", color = if (color.isSpecified) color else style.color)
-    // No BoxWithConstraints: this sits in rows sized by intrinsics. A layout modifier scales the
-    // finished line down when it is wider than its space.
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = text }.layout { measurable, constraints ->
-            val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
-            val scale = if (constraints.hasBoundedWidth && p.width > constraints.maxWidth) constraints.maxWidth.toFloat() / p.width else 1f
-            val w = (p.width * scale).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-            layout(w, (p.height * scale).toInt()) {
-                p.placeWithLayer(0, 0) { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
-            }
-        },
-    ) {
-            text.forEachIndexed { i, ch ->
-                // Keyed from the right, so units stay units when the number gains a digit.
-                key(text.length - i) {
-                    androidx.compose.animation.AnimatedContent(
-                        ch,
-                        transitionSpec = {
-                            val digits = initialState.isDigit() && targetState.isDigit()
-                            val up = targetState > initialState
-                            if (!digits) androidx.compose.animation.fadeIn(effects) togetherWith androidx.compose.animation.fadeOut(effects)
-                            else (androidx.compose.animation.slideInVertically(spatial) { h -> if (up) h else -h } + androidx.compose.animation.fadeIn(effects)) togetherWith
-                                (androidx.compose.animation.slideOutVertically(spatial) { h -> if (up) -h else h } + androidx.compose.animation.fadeOut(effects)) using
-                                androidx.compose.animation.SizeTransform(clip = true)
-                        },
-                        label = "digit",
-                    ) { c -> Text(c.toString(), style = base, maxLines = 1, softWrap = false) }
-                }
-            }
-    }
-}
-
-/** At the largest font sizes a one-line label shrinks to fit instead of being cut. */
-fun fitText(style: androidx.compose.ui.text.TextStyle) =
-    androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(7f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = style.fontSize, stepSize = androidx.compose.ui.unit.TextUnit(0.5f, androidx.compose.ui.unit.TextUnitType.Sp))

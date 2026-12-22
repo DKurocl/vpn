@@ -52,6 +52,13 @@ class LogicTest {
         listOf("1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.167.1.1", "141.147.10.20").forEach { assertTrue(it, covered(it)) }
     }
 
+    @Test fun graphUsesElapsedTimeAcrossBackgroundSampling() {
+        val samples = listOf(0L, 30_000L, 60_000L, 61_000L).map { Rates.Sample(1, 2, it) }
+        assertEquals(samples.drop(1), Rates.recent(samples, 61_000))
+        assertEquals(samples.take(3), Rates.recent(samples, 60_000))
+        assertTrue(Rates.recent(samples, 122_000).isEmpty())
+    }
+
     @Test fun ratesPerSecondAndCounterResets() {
         val a = Rates.Reading(1_000, 500, 10_000)
         assertEquals(1000L to 500L, Rates.between(a, Rates.Reading(3_000, 1_500, 12_000)))

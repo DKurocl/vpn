@@ -67,6 +67,12 @@ object Routes {
 /** Bytes per second between two readings of WireGuard's counters. */
 object Rates {
     data class Reading(val rx: Long, val tx: Long, val at: Long)
+    data class Sample(val down: Long, val up: Long, val at: Long)
+
+    const val WINDOW_MS = 60_000L
+
+    // Samples are 1 s apart in the foreground and 30 s apart in the background.
+    fun recent(history: List<Sample>, now: Long) = history.filter { now - it.at in 0..WINDOW_MS }
 
     /** Per-second rates; counters that went backwards (a new session) count from zero. */
     fun between(a: Reading?, b: Reading): Pair<Long, Long> {

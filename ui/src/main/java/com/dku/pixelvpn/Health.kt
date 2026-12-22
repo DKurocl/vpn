@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -64,12 +65,14 @@ object Health {
             }
         }
         override fun onLost(network: Network) {
-            if (network == lastNetwork?.first) lastNetwork = null
+            // Keep the old signature so a replacement network also triggers a check.
+            if (network == lastNetwork?.first) check()
         }
     }
 
     fun init(ctx: Context) { app = ctx.applicationContext }
 
+    @Synchronized
     fun reset() {
         job?.cancel()
         if (registered) { runCatching { cm.unregisterNetworkCallback(networks) }; registered = false }
@@ -78,19 +81,25 @@ object Health {
     }
 
     /** A fresh check, after a short pause so a new route has settled. */
+    @Synchronized
     fun check() {
         if (Vpn.phase.value != Vpn.Phase.ON) return
         if (!registered) { runCatching { cm.registerDefaultNetworkCallback(networks) }; registered = true }
         job?.cancel()
         val transport = underlyingTransport()
-        _check.value = _check.value.copy(state = State.CHECKING, transport = transport, message = null)
+        _check.value = Check(State.CHECKING, transport)
         job = scope.launch {
+            Widgets.refresh(app)
             delay(700)
             val expected = Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.host
             val result = runCatching { inspect(expected, transport) }.getOrElse {
                 Check(State.PROBLEM, transport, message = "Couldn't run the check. Try again.")
             }
-            _check.value = result.copy(at = System.currentTimeMillis())
+            // A blocking HTTP request can finish after a disconnect or another route check.
+            synchronized(this@Health) {
+                coroutineContext.ensureActive()
+                _check.value = result.copy(at = System.currentTimeMillis())
+            }
             Vpn.note(
                 when (result.state) {
                     State.PROTECTED -> "Check: protected via ${result.exitIp} (${result.place ?: "unknown place"})"
@@ -196,7 +205,7 @@ object Status {
         Kind.SETUP -> "Set up your VPN"
         Kind.OFF -> "Not protected"
         Kind.CONNECTING -> "Connecting…"
-        Kind.CHECKING -> "Connected"
+        Kind.CHECKING -> "Checking route"
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
         Kind.DISCONNECTING -> "Disconnecting…"

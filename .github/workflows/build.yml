@@ -40,7 +40,7 @@ jobs:
         with:
           gradle-version: 9.9.1
       - name: Test, lint and build
-        run: gradle :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease :ui:assembleDebug :ui:assembleDebugAndroidTest --no-daemon
+        run: ./gradlew :family:lint :family:testDebugUnitTest :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease :ui:assembleDebug :ui:assembleDebugAndroidTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -74,12 +74,12 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-4.14.1-sdk35
+          key: robolectric-4.17-sdk35
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: 9.9.1
       - name: Render and compare with goldens
-        run: gradle :ui:testDebugUnitTest --tests '*ScreenshotTest*' -Pscreenshots=true --no-daemon
+        run: ./gradlew :ui:testDebugUnitTest -Pscreenshots=true --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -137,7 +137,7 @@ jobs:
   release:
     # Every main build becomes a GitHub release that Obtainium installs, only with the owner key.
     if: github.ref == 'refs/heads/main' && needs.build.outputs.owner_key == 'true'
-    needs: [build, smoke]
+    needs: [build, screenshots, smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

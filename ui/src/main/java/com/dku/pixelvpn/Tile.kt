@@ -18,7 +18,7 @@ class VpnTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     /** The state the tile last showed while the shade is open; null right after it opens. */
-    private var shown: Int? = null
+    private var shown: Status.Kind? = null
 
     override fun onStartListening() {
         shown = null
@@ -36,21 +36,22 @@ class VpnTileService : TileService() {
         tile.label = getString(R.string.app_name)
         val state = when {
             kind == Status.Kind.SETUP -> Tile.STATE_INACTIVE
-            kind.on || kind == Status.Kind.CONNECTING -> Tile.STATE_ACTIVE
+            kind.on -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
         // As Google's own tiles: the symbol moves only when the state really changes while the shade
         // is open (the check is drawn in, or wiped away); opening the shade shows it at rest, and
         // live numbers updating the subtitle never replay it.
-        val on = state == Tile.STATE_ACTIVE
-        if (shown != state) {
+        if (shown != kind) {
             val icon = when {
-                shown == null -> if (on) R.drawable.ic_tile_on_still else R.drawable.ic_tile_off_still
-                on -> R.drawable.ic_tile_on
-                else -> R.drawable.ic_tile_off
+                kind == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
+                kind == Status.Kind.PAUSED -> R.drawable.w_glyph_pause
+                kind == Status.Kind.PROTECTED -> if (shown == null) R.drawable.ic_tile_on_still else R.drawable.ic_tile_on
+                shown == Status.Kind.PROTECTED -> R.drawable.ic_tile_off
+                else -> R.drawable.ic_tile_off_still
             }
             tile.icon = Icon.createWithResource(this, icon)
-            shown = state
+            shown = kind
         }
         tile.state = state
         tile.subtitle = when (kind) {

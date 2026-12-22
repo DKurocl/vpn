@@ -16,14 +16,14 @@ import org.junit.Test
 @OptIn(ExperimentalTestApi::class)
 class AccessibilityUiTest {
     private fun check(content: @Composable () -> Unit) = runAndroidComposeUiTest<ComponentActivity> {
-        setContent { AppTheme(dynamic = false) { content() } }
+        setContent { ua.olex.family.FamilyTheme() { content() } }
         enableAccessibilityChecks()
         onRoot().tryPerformAccessibilityChecks()
     }
 
     private val now = System.currentTimeMillis()
     private val ok = Health.Check(Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Frankfurt, Germany", "Frankfurt", true, "Blocked", 31, at = now)
-    private val live = Vpn.Live(2_400_000, 180_000, 812_000_000, 44_000_000, now - 600_000, now - 30_000, List(60) { 1_000_000L to 90_000L })
+    private val live = Vpn.Live(2_400_000, 180_000, 812_000_000, 44_000_000, now - 600_000, now - 30_000, List(60) { Rates.Sample(1_000_000L, 90_000L, now - (59 - it) * 1000L) })
     private val days = List(30) { (it * 1_300_000_000L) % 9_000_000_000L }
 
     @Test fun setup() = check { HomeScreen(HomeState(Status.Kind.SETUP, now = now)) }
@@ -38,5 +38,9 @@ class AccessibilityUiTest {
     @Test fun apps() = check {
         AppsPage(listOf(AppEntry("com.ftband.mono", "monobank", null, true), AppEntry("org.telegram.messenger", "Telegram", null, false)), setOf("com.ftband.mono"), {}, { _, _ -> })
     }
+    @Test fun networks() = check { NetworksPage(SettingsState(wifiName = "Guest"), {}) }
+    @Test fun profile() = check { ProfilePage("192.0.2.1:51820", {}, {}, {}) }
+    @Test fun vibrations() = check { VibrationsContent(emptyMap(), true) }
+    @Test fun checking() = check { HomeScreen(HomeState(Status.Kind.CHECKING, now = now)) }
     @Test fun log() = check { LogPage(listOf("12:00:01  Connected"), {}, {}, {}) }
 }
