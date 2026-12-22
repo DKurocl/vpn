@@ -87,7 +87,7 @@ fun FamilyTheme(round: Float = 0f, motion: MotionScheme = MotionScheme.expressiv
 internal val LocalFamilyDark = androidx.compose.runtime.compositionLocalOf { false }
 private val LocalAnimationsDisabled = androidx.compose.runtime.compositionLocalOf { false }
 
-internal val decorationOff: Boolean
+val decorationOff: Boolean
     @Composable get() = LocalPowerSave.current || LocalAnimationsDisabled.current
 
 @Composable

@@ -59,12 +59,17 @@ fun MessageHost(messages: Messages, modifier: Modifier = Modifier, above: Dp = 0
     }
 }
 
+/** Insert or remove a block in flow without briefly showing stale content. */
+@Composable
+fun Modifier.animatePanelSize(): Modifier = animateContentSize(
+    if (decorationOff) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+)
+
 /** Use as the scaffold's bottom bar so the FAB and content move above a visible message. */
 @Composable
 fun MessageBar(messages: Messages, navigation: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().animateContentSize(
-            if (decorationOff) snap() else MaterialTheme.motionScheme.fastSpatialSpec())) {
+        Box(Modifier.fillMaxWidth().animatePanelSize()) {
             MessageHost(messages)
         }
         navigation()

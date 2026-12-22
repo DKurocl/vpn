@@ -73,38 +73,48 @@ fun HomeScreen(
                 feedback = { Haptics.cue(context, Haptics.Cue.TAP) }, onChange = onUseVpn,
             )
         }
-        HeroCard(container = Surfaces.page) {
-            val center = Modifier.align(Alignment.CenterHorizontally)
-            RouteIllustration(s.kind, tone)
-            Text(
-                when {
-                    failure != null -> "Couldn't connect"
-                    s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
-                    else -> Status.headline(s.kind)
-                },
-                center.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-            )
-            if (s.kind == Kind.PAUSED) {
-                RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
-                    MaterialTheme.typography.displaySmallEmphasized, center, color = tone.accent, tabular = true)
-            }
-            Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            when {
-                failure != null -> FlowRow(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                    FamilyButton("Try again", { onUseVpn(true) }, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
-                    FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
+        // Resize the block as one unit. Old route and traffic data disappear immediately.
+        Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroCard(container = Surfaces.page) {
+                val center = Modifier.align(Alignment.CenterHorizontally)
+                RouteIllustration(s.kind, tone)
+                Text(
+                    when {
+                        failure != null -> "Couldn't connect"
+                        s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
+                        else -> Status.headline(s.kind)
+                    },
+                    center.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                )
+                if (s.kind == Kind.PAUSED) {
+                    RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
+                        MaterialTheme.typography.displaySmallEmphasized, center, color = tone.accent, tabular = true)
                 }
-                s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, center, ButtonKind.PRIMARY, Glyph.FOLDER_OPEN)
-                s.kind == Kind.PAUSED -> FamilyButton("Resume now", { onUseVpn(true) }, center, ButtonKind.PRIMARY, Glyph.PLAY_ARROW)
-                s.kind == Kind.PROBLEM && s.check.portal ->
-                    FamilyButton("Pause to sign in", { onPause(5) }, center, ButtonKind.PRIMARY, Glyph.PAUSE)
-                s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, center, ButtonKind.PRIMARY, Glyph.REFRESH)
-                active -> PauseButton(onPause, center)
+                Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                when {
+                    failure != null -> FlowRow(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        FamilyButton("Try again", { onUseVpn(true) }, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
+                        FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
+                    }
+                    s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, center, ButtonKind.PRIMARY, Glyph.FOLDER_OPEN)
+                    s.kind == Kind.PAUSED -> FamilyButton("Resume now", { onUseVpn(true) }, center, ButtonKind.PRIMARY, Glyph.PLAY_ARROW)
+                    s.kind == Kind.PROBLEM && s.check.portal ->
+                        FamilyButton("Pause to sign in", { onPause(5) }, center, ButtonKind.PRIMARY, Glyph.PAUSE)
+                    s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, center, ButtonKind.PRIMARY, Glyph.REFRESH)
+                    active -> PauseButton(onPause, center)
+                }
             }
+            if (active && s.error != null) {
+                HeroCard(container = Tone.bad().paper) {
+                    Text(s.error, color = Tone.bad().ink)
+                    FamilyButton("Dismiss", onDismissError)
+                }
+            }
+            if (active && s.live != null) TrafficCard(s.live, s.now, compact = true)
         }
         if (s.kind == Kind.SETUP) {
             FamilyGroup("Before you connect", listOf(
@@ -113,13 +123,6 @@ fun HomeScreen(
                 { FamilyRow(it, "Android permission", "Approve the VPN request on your first connection.") },
             ))
         } else {
-            if (active && s.error != null) {
-                HeroCard(container = Tone.bad().paper) {
-                    Text(s.error, color = Tone.bad().ink)
-                    FamilyButton("Dismiss", onDismissError)
-                }
-            }
-            if (active && s.live != null) TrafficCard(s.live, s.now, compact = true)
             FamilyGroup(null, listOf(
                 { FamilyRow(it, if (active) "Connection details" else "Data usage",
                     if (active && s.live != null) "${Format.bytes(s.live.rx + s.live.tx)} this session"

@@ -9,11 +9,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import com.dku.pixelvpn.Status.Kind
@@ -38,7 +40,7 @@ internal fun RouteIllustration(kind: Kind, tone: StatusColors) {
         Kind.CHECKING, Kind.CONNECTING, Kind.DISCONNECTING -> Glyph.SYNC
         Kind.OFF -> Glyph.LOCK_OPEN
     }
-    val still = LocalPowerSave.current || !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val still = decorationOff
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     var from by remember { mutableStateOf(target) }
     var to by remember { mutableStateOf(target) }
@@ -55,6 +57,13 @@ internal fun RouteIllustration(kind: Kind, tone: StatusColors) {
             progress.animateTo(1f, spatial)
         }
     }
+    // One timeline for the shield, line and check. Retract immediately on loss of verification.
+    fun seal() = when {
+        !verified -> 0f
+        still -> 1f
+        to != target -> 0f
+        else -> progress.value.coerceIn(0f, 1f)
+    }
     val morph = remember(from, to) { Morph(from, to) }
     val path = remember { Path() }
     Box(Modifier.fillMaxWidth().height(116.dp), contentAlignment = Alignment.Center) {
@@ -67,8 +76,13 @@ internal fun RouteIllustration(kind: Kind, tone: StatusColors) {
                 cubicTo(margin + distance * .55f, center.y + rise, margin + distance * .45f, center.y, center.x, center.y)
                 cubicTo(center.x + distance * .55f, center.y, center.x + distance * .45f, center.y - rise, size.width - margin, center.y - rise)
             }
-            val dash = if (verified) null else PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 7.dp.toPx()))
-            drawPath(route, tone.accent, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash))
+            val end = seal() * size.width
+            val line = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+            if (end < size.width) clipRect(left = end) {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 7.dp.toPx()))
+                drawPath(route, tone.accent, style = Stroke(line.width, cap = line.cap, pathEffect = dash))
+            }
+            if (end > 0f) clipRect(right = end) { drawPath(route, tone.accent, style = line) }
             drawCircle(tone.accent.copy(alpha = .12f), radius = center.y)
         }
         if (!still && (kind == Kind.CONNECTING || kind == Kind.CHECKING || kind == Kind.DISCONNECTING)) {
@@ -82,8 +96,11 @@ internal fun RouteIllustration(kind: Kind, tone: StatusColors) {
                 path.transform(Matrix().apply { scale(size.width, size.height) })
                 drawPath(path, tone.accent)
             }
-            Symbol(glyph, size = 48.dp, color = tone.onAccent, filled = verified)
-            if (verified) Symbol(Glyph.CHECK, size = 26.dp, color = tone.accent, bold = true)
+            key(glyph) { Symbol(glyph, size = 48.dp, color = tone.onAccent, filled = verified) }
+            if (verified) Symbol(Glyph.CHECK, Modifier.drawWithContent {
+                val fraction = ((seal() - 0.25f) * 2f).coerceIn(0f, 1f)
+                clipRect(right = size.width * fraction) { this@drawWithContent.drawContent() }
+            }, size = 26.dp, color = tone.accent, bold = true)
         }
     }
 }

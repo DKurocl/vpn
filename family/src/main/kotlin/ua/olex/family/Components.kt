@@ -408,8 +408,12 @@ val LocalPageEnter = androidx.compose.runtime.staticCompositionLocalOf<PageEnter
 @Composable
 fun HeaderAction(glyph: Glyph, description: String, onClick: () -> Unit, filled: Boolean = false) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     FilledTonalIconButton(onClick = { haptics.tick(); onClick() }, shapes = IconButtonDefaults.shapes(),
-        modifier = Modifier.size(48.dp).semantics { contentDescription = description }) { Symbol(glyph, filled = filled) }
+        interactionSource = interaction, modifier = Modifier.size(48.dp).semantics { contentDescription = description }) {
+        Symbol(glyph, filled = filled, pressed = pressed)
+    }
 }
 
 /** A number whose digits roll when they change, each on its own, on the fast spatial spring. */

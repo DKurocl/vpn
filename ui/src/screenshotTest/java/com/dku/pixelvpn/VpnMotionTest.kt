@@ -1,0 +1,73 @@
+package com.dku.pixelvpn
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.dku.pixelvpn.Status.Kind
+import org.junit.Test
+import ua.olex.family.FamilyTheme
+import ua.olex.family.PageHost
+import java.io.File
+
+/** Timed Compose renders of the actual pages. Network and time are fixture data. */
+class VpnMotionTest : GalleryFixture() {
+    @Test fun connectAndNavigate() {
+        var kind by mutableStateOf(Kind.OFF)
+        var route by mutableStateOf<String?>(null)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            FamilyTheme {
+                PageHost(route, { null }, { if (it == null) 0 else 1 }, { route = null }) {
+                    if (it == null) {
+                        HomeScreen(HomeState(kind, protectedCheck, live, now = NOW, pauseUntil = NOW + 900_000),
+                            onUseVpn = { kind = if (it) Kind.CONNECTING else Kind.DISCONNECTING },
+                            onSettings = { route = "settings" })
+                    } else SettingsPage(SettingsState(), { route = null })
+                }
+            }
+        }
+        val dir = File(System.getProperty("screenshotDir")!!, "vpn-motion").apply { mkdirs() }
+        val root = compose.activity.findViewById<View>(android.R.id.content)
+        var index = 0
+        fun record(count: Int) {
+            repeat(count) {
+                compose.mainClock.advanceTimeBy(32)
+                compose.waitForIdle()
+                val frame = Bitmap.createBitmap(root.width / 2, root.height / 2, Bitmap.Config.ARGB_8888)
+                compose.runOnUiThread {
+                    val canvas = Canvas(frame)
+                    canvas.scale(.5f, .5f)
+                    root.draw(canvas)
+                }
+                File(dir, "%04d.png".format(index++)).outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                frame.recycle()
+            }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        record(12)
+        compose.onNodeWithText("Use VPN").performClick()
+        record(16)
+        compose.onNodeWithText("Use VPN").assertIsOn()
+        compose.runOnIdle { kind = Kind.CHECKING }
+        record(22)
+        compose.runOnIdle { kind = Kind.PROTECTED }
+        record(40)
+        compose.onNodeWithText("Protected").assertExists()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        record(30)
+        compose.onNodeWithText("Settings").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        record(30)
+        compose.onNodeWithText("Protected").assertExists()
+        compose.runOnIdle { kind = Kind.PAUSED }
+        record(32)
+        compose.onNodeWithText("Resume now").assertExists()
+    }
+}
