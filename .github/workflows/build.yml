@@ -146,12 +146,37 @@ jobs:
         with:
           name: VPN-install
           path: apk
-      - name: Name the APK
-        run: mv apk/*.apk "apk/VPN-${{ github.run_number }}.apk"
+      - name: Verify the signed APK and read its version
+        id: apk
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          file="apk/VPN-$GITHUB_RUN_NUMBER.apk"
+          mv apk/*.apk "$file"
+          "$tools/zipalign" -c -P 16 4 "$file"
+          certs="$("$tools/apksigner" verify --print-certs "$file")"
+          # Owner certificate from the published build-34 APK.
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: 5c2e57db99715e0fc65befdcf8febd1a00222a104a24d635f27f97d949abc107' <<< "$certs"
+          manifest="$("$tools/aapt2" dump badging "$file")"
+          code="$(sed -n "s/^package: name='com\.dku\.pixelvpn' versionCode='\([0-9]*\)'.*/\1/p" <<< "$manifest")"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$latest" =~ ^build-([0-9]+)$ ]]; then
+            previous=$((BASH_REMATCH[1] + 100))
+          elif [[ "$latest" =~ ^vpn-v([0-9]+)$ ]]; then
+            previous="${BASH_REMATCH[1]}"
+          else
+            echo "Unknown release format: $latest"
+            exit 1
+          fi
+          test "$code" -gt "$previous"
+          echo "tag=vpn-v$code" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: VPN build ${{ github.run_number }}
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: ${{ steps.apk.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: apk/*.apk
           make_latest: true
