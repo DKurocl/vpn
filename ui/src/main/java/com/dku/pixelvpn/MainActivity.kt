@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val reveal = RevealState(if (savedInstanceState == null) 0f else 1f)
+        // Some launch paths have no splash window. Only hide content once a window covers it.
+        val reveal = RevealState(1f)
         if (savedInstanceState == null) SplashHandoff.install(this, reveal)
         enableEdgeToEdge()
         shortcut.value = intent?.getStringExtra(EXTRA_TURN)

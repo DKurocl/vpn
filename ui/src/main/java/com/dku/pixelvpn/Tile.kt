@@ -1,6 +1,8 @@
 package com.dku.pixelvpn
 
+import android.animation.ValueAnimator
 import android.app.PendingIntent
+import android.os.PowerManager
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
@@ -12,6 +14,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+
+/** Only animate a visible change. Reopening the shade starts on the final icon. */
+internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean): Int = when (kind) {
+    Status.Kind.PAUSED -> R.drawable.w_glyph_pause
+    Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
+    Status.Kind.PROTECTED -> if (motion && previous != null && previous != kind) R.drawable.ic_tile_on
+        else R.drawable.ic_tile_on_still
+    Status.Kind.OFF, Status.Kind.DISCONNECTING -> if (motion && previous == Status.Kind.PROTECTED)
+        R.drawable.ic_tile_off else R.drawable.ic_tile_off_still
+    else -> R.drawable.ic_tile_off_still
+}
 
 /** Quick Settings: one tap on or off; the subtitle says where traffic leaves and how fast. */
 class VpnTileService : TileService() {
@@ -34,26 +47,13 @@ class VpnTileService : TileService() {
         val tile = qsTile ?: return
         val kind = Status.of(phase, check.state)
         tile.label = getString(R.string.app_name)
-        val state = when {
-            kind == Status.Kind.SETUP -> Tile.STATE_INACTIVE
-            kind.on -> Tile.STATE_ACTIVE
-            else -> Tile.STATE_INACTIVE
-        }
-        // As Google's own tiles: the symbol moves only when the state really changes while the shade
-        // is open (the check is drawn in, or wiped away); opening the shade shows it at rest, and
-        // live numbers updating the subtitle never replay it.
         if (shown != kind) {
-            val icon = when {
-                kind == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
-                kind == Status.Kind.PAUSED -> R.drawable.w_glyph_pause
-                kind == Status.Kind.PROTECTED -> if (shown == null) R.drawable.ic_tile_on_still else R.drawable.ic_tile_on
-                shown == Status.Kind.PROTECTED -> R.drawable.ic_tile_off
-                else -> R.drawable.ic_tile_off_still
-            }
-            tile.icon = Icon.createWithResource(this, icon)
+            val motion = ValueAnimator.areAnimatorsEnabled() &&
+                getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
+            tile.icon = Icon.createWithResource(this, tileIcon(shown, kind, motion))
             shown = kind
         }
-        tile.state = state
+        tile.state = if (kind.on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.subtitle = when (kind) {
             Status.Kind.PAUSED -> "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
             Status.Kind.PROTECTED -> listOfNotNull(check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ").ifEmpty { "Protected" }
