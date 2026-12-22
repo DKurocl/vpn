@@ -87,6 +87,13 @@ class ScreenshotTest : GalleryFixture() {
     }
 
     @Test fun connecting() = shoot("home-connecting") { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    @Test fun narrowApps() = shoot("apps-narrow") {
+        AppsPage(listOf(AppEntry("org.telegram.messenger", "Telegram", null, false)), emptySet(), {}, { _, _ -> })
+    }
+    @Test fun usage() = shoot("usage") {
+        DetailsPage(HomeState(Status.Kind.OFF, monthBytes = 48_300_000_000, now = NOW, days = days), {}, {})
+    }
     @Test fun protectedHome() = shoot("home-protected") {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
     }
@@ -160,8 +167,10 @@ class ScreenshotTest : GalleryFixture() {
             .forEachIndexed { i, state -> add(state, R.layout.widget_small, 72, 72, 8 + 83 * i, 80) }
         add(Widgets.sample, R.layout.widget_dashboard, 320, 180, 8, 164)
         add(problem, R.layout.widget_dashboard, 400, 206, 8, 356)
+        add(HomeState(Status.Kind.CONNECTING), R.layout.widget_wide, 216, 60, 8, 574)
+        add(HomeState(Status.Kind.OFF, offByRule = true), R.layout.widget_wide, 168, 60, 236, 574)
         host.measure(View.MeasureSpec.makeMeasureSpec((420 * d).toInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec((570 * d).toInt(), View.MeasureSpec.EXACTLY))
+            View.MeasureSpec.makeMeasureSpec((642 * d).toInt(), View.MeasureSpec.EXACTLY))
         host.layout(0, 0, host.measuredWidth, host.measuredHeight)
         val night = ctx.resources.configuration.isNightModeActive
         save(if (night) "widgets" else "widgets-light", host, Color.parseColor(if (night) "#1B1B1F" else "#F4F2F7"))

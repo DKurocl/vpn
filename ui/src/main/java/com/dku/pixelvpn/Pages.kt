@@ -4,6 +4,7 @@ package com.dku.pixelvpn
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +28,11 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.on
 import ua.olex.family.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun localTime(timestamp: Long): String {
@@ -80,15 +85,16 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
                 ))
             }
         }
-        HeroCard(container = Surfaces.card) {
+        val percent = s.monthBytes * 100.0 / Usage.FREE_BYTES
+        val share = if (percent > 0 && percent < .01) "<0.01%" else "%.2f%%".format(Locale.ROOT, percent)
+        HeroCard {
             Text("This month", style = MaterialTheme.typography.titleMedium)
-            Text(Format.bytes(s.monthBytes), style = MaterialTheme.typography.headlineMediumEmphasized)
-            LinearProgressIndicator(progress = { (s.monthBytes.toFloat() / Usage.FREE_BYTES).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth())
-            Text("Traffic on this phone compared with 10 TB. Includes downloads and uploads.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Format.bytes(s.monthBytes), style = MaterialTheme.typography.displaySmallEmphasized)
+            Text("Downloads and uploads on this phone\n$share of 10\u00a0TB", style = MaterialTheme.typography.bodyMedium)
         }
-        if (s.days.any { it > 0 }) DaysChart(s.days)
+        if (s.days.any { it > 0 }) DaysChart(s.days, s.now)
+        else Text("Daily traffic will appear here after you use VPN.",
+            Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -167,31 +173,55 @@ private fun Legend(label: String, rate: Long?, ink: Color, modifier: Modifier = 
 }
 
 @Composable
-private fun DaysChart(days: List<Long>) {
+private fun DaysChart(days: List<Long>, now: Long) {
     val cs = MaterialTheme.colorScheme
-    var picked by rememberSaveable(days.size) { mutableIntStateOf(days.lastIndex) }
+    val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+    val dates = remember(today, days.size) {
+        val format = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+        days.indices.map { format.format(today.minusDays((days.lastIndex - it).toLong())) }
+    }
+    var picked by rememberSaveable(today, days.size) { mutableIntStateOf(days.lastIndex) }
     val peak = days.max().coerceAtLeast(1L)
-    val label = when (val back = days.lastIndex - picked) { 0 -> "Today"; 1 -> "Yesterday"; else -> "$back days ago" }
-    val value = "$label · ${Format.bytes(days[picked])}"
+    val label = dates[picked]
+    val value = Format.bytes(days[picked])
+    fun select(x: Float, width: Int) {
+        picked = (x / width * days.size).toInt().coerceIn(0, days.lastIndex)
+    }
     HeroCard(container = Surfaces.card) {
         Text("Last 30 days", style = MaterialTheme.typography.titleMedium)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
-        Canvas(Modifier.fillMaxWidth().height(112.dp)
-            .pointerInput(days.size) {
-                detectTapGestures { o -> picked = (o.x / size.width * days.size).toInt().coerceIn(0, days.lastIndex) }
+        if (LocalDensity.current.fontScale > 1.3f) {
+            Text(value, style = MaterialTheme.typography.headlineMediumEmphasized, color = cs.primary)
+            Text(label, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.headlineMediumEmphasized, color = cs.primary)
+                Text(label, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+            }
+        }
+        Canvas(Modifier.fillMaxWidth().height(120.dp)
+            .pointerInput(days.size, today) { detectTapGestures { select(it.x, size.width) } }
+            .pointerInput(days.size, today) {
+                detectHorizontalDragGestures(onDragStart = { select(it.x, size.width) }) { change, _ ->
+                    select(change.position.x, size.width)
+                }
             }.semantics {
                 contentDescription = "Daily traffic"
-                stateDescription = value
-                progressBarRangeInfo = ProgressBarRangeInfo(picked.toFloat(), 0f..days.lastIndex.toFloat(), days.size - 2)
+                stateDescription = "$label · $value"
+                progressBarRangeInfo = ProgressBarRangeInfo(picked.toFloat(), 0f..days.lastIndex.toFloat(), (days.size - 2).coerceAtLeast(0))
                 setProgress { requested ->
                     picked = kotlin.math.round(requested).toInt().coerceIn(0, days.lastIndex)
                     true
                 }
             }) {
             val slot = size.width / days.size
-            val bar = slot * .62f
             days.forEachIndexed { i, v ->
-                val h = (v.toFloat() / peak * size.height).coerceAtLeast(if (v > 0) 3.dp.toPx() else 1.dp.toPx())
+                val bar = slot * if (i == picked) .88f else .58f
+                val h = (v.toFloat() / peak * size.height).coerceAtLeast(if (v > 0 || i == picked) 4.dp.toPx() else 1.dp.toPx())
+                if (i == picked) {
+                    drawRoundRect(cs.primaryContainer, Offset(i * slot + (slot - bar) / 2, 0f),
+                        Size(bar, size.height), CornerRadius(bar / 2))
+                }
                 val color = when {
                     i == picked -> cs.primary
                     v > 0 -> cs.primary.copy(alpha = .38f)
@@ -199,6 +229,10 @@ private fun DaysChart(days: List<Long>) {
                 }
                 drawRoundRect(color, Offset(i * slot + (slot - bar) / 2, size.height - h), Size(bar, h), CornerRadius(bar / 2))
             }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(dates.first(), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            Text("Today", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         }
     }
 }

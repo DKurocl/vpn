@@ -7,6 +7,8 @@ import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -26,11 +28,15 @@ class VpnMotionTest : GalleryFixture() {
         compose.setContent {
             FamilyTheme {
                 PageHost(route, { null }, { if (it == null) 0 else 1 }, { route = null }) {
+                    val state = HomeState(kind, protectedCheck, live, monthBytes = 48_300_000_000, now = NOW,
+                        pauseUntil = NOW + 900_000, days = days)
                     if (it == null) {
-                        HomeScreen(HomeState(kind, protectedCheck, live, now = NOW, pauseUntil = NOW + 900_000),
+                        HomeScreen(state,
                             onUseVpn = { kind = if (it) Kind.CONNECTING else Kind.DISCONNECTING },
+                            onDetails = { route = "usage" },
                             onSettings = { route = "settings" })
-                    } else SettingsPage(SettingsState(), { route = null })
+                    } else if (it == "usage") DetailsPage(state, { route = null }, {})
+                    else SettingsPage(SettingsState(), { route = null })
                 }
             }
         }
@@ -70,7 +76,10 @@ class VpnMotionTest : GalleryFixture() {
         compose.runOnIdle { kind = Kind.PROTECTED }
         record(40)
         compose.onNodeWithText("Protected").assertExists()
-        compose.onNodeWithContentDescription("Settings").performClick()
+        val settings = compose.onNodeWithContentDescription("Settings")
+        settings.performTouchInput { down(center) }
+        record(5)
+        settings.performTouchInput { up() }
         record(30)
         compose.onNodeWithText("Settings").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -78,6 +87,22 @@ class VpnMotionTest : GalleryFixture() {
         compose.onNodeWithText("Protected").assertExists()
         compose.runOnIdle { kind = Kind.PAUSED }
         record(32)
+        compose.onNodeWithText("Resume now").assertExists()
+        compose.onNodeWithText("Data usage").performClick()
+        record(26)
+        val chart = compose.onNodeWithContentDescription("Daily traffic")
+        val bounds = chart.fetchSemanticsNode().boundsInRoot
+        chart.performTouchInput { down(centerRight) }
+        for (i in 1..45) {
+            chart.performTouchInput { moveTo(Offset(right * (1f - i / 45f), centerY)) }
+            record(1)
+            check(chart.fetchSemanticsNode().boundsInRoot == bounds)
+        }
+        chart.performTouchInput { up() }
+        record(14)
+        check(chart.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == 0f)
+        compose.onNodeWithContentDescription("Back").performClick()
+        record(24)
         compose.onNodeWithText("Resume now").assertExists()
     }
 }

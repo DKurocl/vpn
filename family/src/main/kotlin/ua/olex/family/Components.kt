@@ -15,7 +15,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,8 +39,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.RadioButton
@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -279,15 +280,7 @@ fun FamilyTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modi
     Row(modifier.fillMaxWidth().padding(start = if (onBack == null) 24.dp else 20.dp, end = UiTokens.pageGutter)
         .heightIn(min = if (onBack == null) 64.dp else 56.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onBack != null) {
-            val haptics = rememberHaptics()
-            androidx.compose.material3.IconButton(onClick = { haptics.tick(); onBack() },
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }) {
-                Box(Modifier.size(40.dp).background(Surfaces.control, CircleShape), contentAlignment = Alignment.Center) {
-                    Symbol(Glyph.ARROW_BACK, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+        if (onBack != null) HeaderAction(Glyph.ARROW_BACK, "Back", onBack)
         Column(Modifier.weight(1f)) {
             Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Normal),
                 maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -410,9 +403,17 @@ fun HeaderAction(glyph: Glyph, description: String, onClick: () -> Unit, filled:
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    FilledTonalIconButton(onClick = { haptics.tick(); onClick() }, shapes = IconButtonDefaults.shapes(),
-        interactionSource = interaction, modifier = Modifier.size(48.dp).semantics { contentDescription = description }) {
-        Symbol(glyph, filled = filled, pressed = pressed)
+    val corner by animateDpAsState(if (pressed) 10.dp else 20.dp,
+        if (decorationOff) snap() else MaterialTheme.motionScheme.fastSpatialSpec(), label = "Header corner")
+    Box(Modifier.size(48.dp)
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+            haptics.tick()
+            onClick()
+        }.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(corner)).background(Surfaces.control)
+            .indication(interaction, androidx.compose.material3.ripple(bounded = false)), contentAlignment = Alignment.Center) {
+            Symbol(glyph, size = 22.dp, color = MaterialTheme.colorScheme.onSurface, filled = filled)
+        }
     }
 }
 

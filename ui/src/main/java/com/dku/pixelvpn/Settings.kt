@@ -137,6 +137,7 @@ data class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?, 
 fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, onChange: (String, Boolean) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var outsideOnly by rememberSaveable { mutableStateOf(false) }
     var requestKeyboard by remember { mutableStateOf(false) }
     fun closeSearch() { editing = false; query = "" }
     androidx.activity.compose.BackHandler(editing) { closeSearch() }
@@ -144,6 +145,10 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
         DirectorySearch("Search apps", query, editing, { query = it },
             onOpen = { editing = true; requestKeyboard = true }, onClose = ::closeSearch,
             requestKeyboard = requestKeyboard, onKeyboardRequested = { requestKeyboard = false })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FamilyChip("All apps", !outsideOnly, { outsideOnly = false })
+            FamilyChip("Outside VPN", outsideOnly, { outsideOnly = true })
+        }
         val messages = remember { Messages() }
         LoadHost(when {
             apps == null -> Load.Loading
@@ -156,18 +161,20 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
                         .background(Surfaces.card, RoundedCornerShape(UiTokens.innerCorner))) }
                 }
             }, empty = { EmptyState(Glyph.APPS, "No apps", "No installed apps to show.") }) { entries ->
-            val groups = remember(entries, selected, query) {
+            // Keep rows in place while selecting neighbours. Only the explicit filter hides apps.
+            val filter = selected.takeIf { outsideOnly }
+            val groups = remember(entries, filter, query) {
                 val shown = entries.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
-                listOf(
-                    "Outside VPN" to shown.filter { it.pkg in selected },
-                    "Suggested" to shown.filter { it.suggested && it.pkg !in selected },
-                    "Other apps" to shown.filter { !it.suggested && it.pkg !in selected },
-                ).filter { it.second.isNotEmpty() }
+                val sections = if (filter != null) listOf("Excluded apps" to shown.filter { it.pkg in filter })
+                else listOf("Suggested" to shown.filter { it.suggested }, "Other apps" to shown.filterNot { it.suggested })
+                sections.filter { it.second.isNotEmpty() }
             }
             val browse = rememberLazyListState()
             val results = rememberLazyListState()
-            LaunchedEffect(query) { if (query.isNotEmpty()) results.scrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize().imePadding(), state = if (editing) results else browse,
+            val excludedApps = rememberLazyListState()
+            LaunchedEffect(query, outsideOnly) { if (editing) results.scrollToItem(0) }
+            val scroll = if (editing) results else if (outsideOnly) excludedApps else browse
+            LazyColumn(Modifier.fillMaxSize().imePadding(), state = scroll,
                 verticalArrangement = Arrangement.spacedBy(UiTokens.rowGap)) {
                 if (!editing) item {
                     Text("Selected apps use the regular connection while VPN is on.",
@@ -175,7 +182,9 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (groups.isEmpty()) item {
-                    EmptyState(Glyph.SEARCH, "No matches", "Try another app name or package.")
+                    if (outsideOnly && query.isBlank()) {
+                        EmptyState(Glyph.APPS, "No apps excluded", "Choose All apps to add an exclusion.")
+                    } else EmptyState(Glyph.SEARCH, "No matches", "Try another app name or package.")
                 }
                 groups.forEach { (title, rows) ->
                     item(key = title) { GroupTitle(title) }

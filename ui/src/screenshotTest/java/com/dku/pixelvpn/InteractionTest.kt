@@ -1,6 +1,13 @@
 package com.dku.pixelvpn
 
+import android.app.StatusBarManager
+import android.content.Intent
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import android.widget.CheckBox
+import android.widget.FrameLayout
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -9,6 +16,33 @@ import org.junit.Test
 import ua.olex.family.FamilyTheme
 
 class InteractionTest : GalleryFixture() {
+    @Test fun tilePreferencesAndLauncherActionsStaySeparate() {
+        val tile = Intent(TileService.ACTION_QS_TILE_PREFERENCES)
+        assertEquals(LaunchAction.SETTINGS, tile.launchAction())
+        assertEquals(null, Intent(Intent.ACTION_MAIN).launchAction())
+        assertEquals(LaunchAction.CONNECT, Intent().putExtra(MainActivity.EXTRA_TURN, "on").launchAction())
+        assertEquals(LaunchAction.DISCONNECT, Intent().putExtra(MainActivity.EXTRA_TURN, "off").launchAction())
+        assertEquals(null, Intent().putExtra(MainActivity.EXTRA_TURN, "unknown").launchAction())
+        assertEquals(null, tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED))
+        assertEquals("VPN is already in Quick Settings", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED))
+        assertEquals("VPN tile added", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED))
+    }
+
+    @Test fun widgetUsesTheRequestedStateBeforeVerification() {
+        val context = compose.activity
+        val host = FrameLayout(context)
+        val checked = setOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PROBLEM)
+        for (kind in Status.Kind.entries) {
+            val view = Widgets.build(context, R.layout.widget_wide, HomeState(kind), null).apply(context, host)
+            val button = view.findViewById<CheckBox>(R.id.w_button)
+            assertEquals(kind in checked, button.isChecked)
+            assertEquals(kind != Status.Kind.DISCONNECTING, button.isEnabled)
+            assertEquals(button.isChecked, tileState(kind) == Tile.STATE_ACTIVE)
+            assertEquals(button.isEnabled, tileState(kind) != Tile.STATE_UNAVAILABLE)
+            check(button.contentDescription.contains(Status.action(kind)))
+        }
+    }
+
     @Test fun shieldKeepsItsBoundsAcrossConnectionPhases() {
         var kind by mutableStateOf(Status.Kind.OFF)
         compose.setContent {
@@ -181,5 +215,78 @@ class InteractionTest : GalleryFixture() {
         compose.onNodeWithContentDescription("Check again").assertDoesNotExist()
         compose.onNodeWithText("Public IP").assertDoesNotExist()
         compose.onNodeWithText("Last 30 days").assertExists()
+    }
+
+    @Test fun chartSupportsTapDragAndAccessibleSteps() {
+        compose.setContent {
+            FamilyTheme { DetailsPage(HomeState(Status.Kind.OFF, now = NOW, days = days), {}, {}) }
+        }
+        val chart = compose.onNodeWithContentDescription("Daily traffic")
+        val bounds = chart.fetchSemanticsNode().boundsInRoot
+        fun checkDay(i: Int) {
+            val node = chart.fetchSemanticsNode()
+            assertEquals(i.toFloat(), node.config[SemanticsProperties.ProgressBarRangeInfo].current)
+            check(node.config[SemanticsProperties.StateDescription].endsWith(Format.bytes(days[i])))
+            assertEquals(bounds, node.boundsInRoot)
+        }
+        checkDay(days.lastIndex)
+        chart.performTouchInput { click(centerLeft) }
+        checkDay(0)
+        chart.performTouchInput { swipe(centerLeft, centerRight) }
+        checkDay(days.lastIndex)
+        chart.performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
+        checkDay(12)
+        chart.performTouchInput { swipeUp() }
+        checkDay(12)
+    }
+
+    @Test fun selectingNeighboursKeepsTheListStable() {
+        val apps = listOf("Aster", "Birch", "Cedar").map { AppEntry("test.$it", it, null, false) }
+        var selected by mutableStateOf(emptySet<String>())
+        compose.setContent {
+            FamilyTheme {
+                AppsPage(apps, selected, {}) { pkg, on -> selected = if (on) selected + pkg else selected - pkg }
+            }
+        }
+        val second = compose.onNodeWithText("Birch")
+        val bounds = second.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Aster").performClick()
+        assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
+        second.performClick()
+        compose.onNodeWithText("Outside VPN").performClick()
+        second.assertIsOn()
+        compose.onNodeWithText("Cedar").assertDoesNotExist()
+        compose.onNodeWithText("All apps").performClick()
+        compose.onNodeWithText("Cedar").assertIsOff()
+        assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun trustedWifiExplainsOffAndOffersNetworkRules() {
+        var opened = false
+        compose.setContent {
+            FamilyTheme { HomeScreen(HomeState(Status.Kind.OFF, offByRule = true, trustedCount = 1),
+                onNetworks = { opened = true }) }
+        }
+        compose.onNodeWithText("VPN turned off on trusted Wi-Fi").assertExists()
+        compose.onNodeWithText("Network rules").performClick()
+        compose.runOnIdle { check(opened) }
+    }
+
+    @Test fun filterPreservesScrollWhenReturningToAllApps() {
+        val apps = List(60) { AppEntry("app.$it", "App $it", null, false) }
+        var selected by mutableStateOf(emptySet<String>())
+        compose.setContent {
+            FamilyTheme {
+                AppsPage(apps, selected, {}) { pkg, on -> selected = if (on) selected + pkg else selected - pkg }
+            }
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        val app = compose.onNodeWithText("App 30")
+        val before = app.fetchSemanticsNode().boundsInRoot
+        app.performClick()
+        compose.onNodeWithText("Outside VPN").performClick()
+        app.assertIsOn()
+        compose.onNodeWithText("All apps").performClick()
+        assertEquals(before, app.fetchSemanticsNode().boundsInRoot)
     }
 }

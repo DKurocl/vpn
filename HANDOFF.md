@@ -39,10 +39,19 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
   check only when the route is verified. A pause keeps the timed resume until you tap Turn off VPN.
-- `Tile.kt` supplies final resting icons for first display and reduced motion. The shade host
-  controls playback of the animated vectors. Widget picker previews use synthetic data.
+- `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
+  controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
+  from a secure, locked shade requests unlock. The switch represents the requested state
+  during connection. Only a verified route gets a check mark.
+- Widget actions request a specific direction. A delayed disconnect leaves a timed pause
+  intact. Widget picker previews use synthetic data.
+- The 30-day chart accepts taps, horizontal drags and accessibility progress changes.
+  The 10 TB comparison uses phone counters. Server billing data is unavailable.
+- App exclusions keep their list position while toggling. Outside VPN shows only excluded apps.
 - Haptics use the central button and status changes. Protected is felt once per connection.
 
 ## Still to try on the phone
 
-Wi-Fi → mobile data → Wi-Fi with the screen locked; a reboot with Always-on; Gemini picking up the functions.
+Test Wi-Fi → mobile data → Wi-Fi with the screen locked, a reboot with Always-on and
+Gemini picking up the functions. Check a cancelled unlock from the tile, the widget on
+the lock screen and the splash handoff on cold and warm launches.
