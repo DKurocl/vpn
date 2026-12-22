@@ -1,6 +1,7 @@
 package com.dku.pixelvpn
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.view.View
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ class VpnMotionTest : GalleryFixture() {
         val dir = File(System.getProperty("screenshotDir")!!, "vpn-motion").apply { mkdirs() }
         val root = compose.activity.findViewById<View>(android.R.id.content)
         var index = 0
+        fun lastFrame() = BitmapFactory.decodeFile(File(dir, "%04d.png".format(index - 1)).path)
         fun record(count: Int) {
             repeat(count) {
                 compose.mainClock.advanceTimeBy(32)
@@ -53,8 +55,13 @@ class VpnMotionTest : GalleryFixture() {
         compose.mainClock.advanceTimeBy(800)
         record(12)
         val control = compose.onNodeWithText("Connect")
+        val resting = lastFrame()
         control.performTouchInput { down(center) }
         record(4)
+        val pressed = lastFrame()
+        check(!pressed.sameAs(resting)) { "The button did not respond before release" }
+        pressed.recycle()
+        resting.recycle()
         control.performTouchInput { up() }
         record(16)
         compose.onNodeWithText("Cancel").assertExists()

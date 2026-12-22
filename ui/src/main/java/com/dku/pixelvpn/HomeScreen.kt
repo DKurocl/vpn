@@ -61,8 +61,8 @@ fun HomeScreen(
         val failure = s.error.takeIf { s.kind == Kind.OFF }
         // Resize the block as one unit. Old route and traffic data disappear immediately.
         Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HeroCard(container = Surfaces.page) {
-                val center = Modifier.align(Alignment.CenterHorizontally)
+            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val center = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 24.dp)
                 RouteButton(s.kind, tone, retry = failure != null) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()

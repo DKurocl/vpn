@@ -3,22 +3,28 @@
 package com.dku.pixelvpn
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -27,10 +33,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import com.dku.pixelvpn.Status.Kind
 import ua.olex.family.*
+import kotlin.math.roundToInt
 
 /** The two ends of the route only join with a solid line after the exit check passes. */
 @Composable
@@ -77,75 +85,108 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
             progress.animateTo(1f, spatial)
         }
     }
-    // One timeline for the shield, line and check. Retract immediately on loss of verification.
-    fun seal() = when {
-        !verified -> 0f
-        still -> 1f
-        to != target -> 0f
-        else -> progress.value.coerceIn(0f, 1f)
+    // The first half reaches the shield. Never animate stale verification back out.
+    val destination = when (kind) {
+        Kind.CONNECTING -> .32f
+        Kind.CHECKING -> .5f
+        Kind.PROTECTED -> 1f
+        else -> 0f
     }
+    val travel = remember { Animatable(destination) }
+    val effects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(destination, still) {
+        if (still || destination < travel.value) travel.snapTo(destination)
+        else travel.animateTo(destination, effects)
+    }
+    val reachedCloud by remember { derivedStateOf { travel.value >= .99f } }
     val morph = remember(from, to) { Morph(from, to) }
-    val path = remember { Path() }
+    val enabled = kind != Kind.DISCONNECTING
+    var pressed by remember { mutableStateOf(false) }
+    val scale by pressScale(pressed && enabled, .93f)
     val labelStyle = MaterialTheme.typography.titleMediumEmphasized
     val measurer = rememberTextMeasurer()
     // Keep the glyph in the same place as the action changes, even with enlarged text.
-    val labelWidth = maxOf(
-        measurer.measure(action, labelStyle, softWrap = false).size.width,
-        measurer.measure("Disconnect", labelStyle, softWrap = false).size.width,
-    )
+    val label = measurer.measure(action, labelStyle, softWrap = false).size
+    val labelWidth = maxOf(label.width, measurer.measure("Disconnect", labelStyle, softWrap = false).size.width)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        val circle = (maxWidth - 56.dp).coerceIn(120.dp, 216.dp)
-        val diameter = circle - 20.dp
-        val rise = 30.dp
-        val inside = labelWidth <= with(LocalDensity.current) { diameter.toPx() * .69f }
-        Box(Modifier.fillMaxWidth().height(circle), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val margin = 18.dp.toPx()
-                val distance = center.x - margin
-                val delta = rise.toPx()
-                val route = Path().apply {
-                    moveTo(margin, center.y + delta)
-                    cubicTo(margin + distance * .55f, center.y + delta, margin + distance * .45f, center.y, center.x, center.y)
-                    cubicTo(center.x + distance * .55f, center.y, center.x + distance * .45f, center.y - delta, size.width - margin, center.y - delta)
+        val circle = (maxWidth - 104.dp).coerceIn(120.dp, 216.dp)
+        val inside = labelWidth <= with(LocalDensity.current) { (circle - 20.dp).toPx() * .69f }
+        val hasRoute = maxWidth >= 256.dp
+        val terminal = 40.dp
+        val inset = 8.dp
+        val color = tone.accent
+        Box(Modifier.fillMaxWidth().height(circle).drawWithCache {
+            val radius = size.height / 2f
+            val middle = size.width / 2f
+            val hubY = radius - if (inside) label.height / 2f else 0f
+            val shoulder = radius - 14.dp.toPx()
+            val stop = 42.dp.toPx()
+            val edge = inset.toPx() + terminal.toPx() / 2
+            val gap = (inset + terminal + 4.dp).toPx()
+            // The curves meet the two terminals vertically and the shield horizontally.
+            val left = RouteLeg(Path().apply {
+                moveTo(edge, size.height - gap)
+                cubicTo(edge, hubY, middle - shoulder, hubY, middle - stop, hubY)
+            }, this)
+            val right = RouteLeg(Path().apply {
+                moveTo(middle + stop, hubY)
+                cubicTo(middle + shoulder, hubY, size.width - edge, hubY, size.width - edge, gap)
+            }, this)
+            val shape = Path()
+            val matrix = Matrix()
+            onDrawBehind {
+                val position = if (still) destination else travel.value.coerceIn(0f, destination)
+                val diameter = (size.height - 20.dp.toPx()) * scale
+                morph.toPath(progress.value.coerceIn(0f, 1f), shape)
+                matrix.reset()
+                matrix.translate(center.x - diameter / 2, center.y - diameter / 2)
+                matrix.scale(diameter, diameter)
+                shape.transform(matrix)
+                drawCircle(color.copy(alpha = .12f), radius)
+                if (hasRoute) {
+                    left.draw(this, color, position * 2f)
+                    right.draw(this, color, position * 2f - 1f)
                 }
-                val end = seal() * size.width
-                val line = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
-                if (end < size.width) clipRect(left = end) {
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 7.dp.toPx()))
-                    drawPath(route, tone.accent, style = Stroke(line.width, cap = line.cap, pathEffect = dash))
+                drawPath(shape, color)
+                if (hasRoute) clipPath(shape) {
+                    val ink = tone.onAccent.copy(alpha = .64f)
+                    left.draw(this, ink, position * 2f)
+                    right.draw(this, ink, position * 2f - 1f)
                 }
-                if (end > 0f) clipRect(right = end) { drawPath(route, tone.accent, style = line) }
-                drawCircle(tone.accent.copy(alpha = .12f), radius = center.y)
             }
-            if (!still && (kind == Kind.CONNECTING || kind == Kind.CHECKING || kind == Kind.DISCONNECTING)) {
-                CircularProgressIndicator(Modifier.size(circle), color = tone.accent, strokeWidth = 3.dp)
+        }) {
+            if (hasRoute) {
+                val disc = Modifier.padding(inset).size(terminal).background(color.copy(alpha = .12f), CircleShape)
+                Box(disc.align(AbsoluteAlignment.BottomLeft), contentAlignment = Alignment.Center) {
+                    Symbol(Glyph.SMARTPHONE, size = 24.dp, color = color)
+                }
+                Box(disc.align(AbsoluteAlignment.TopRight), contentAlignment = Alignment.Center) {
+                    Symbol(Glyph.CLOUD, size = 24.dp, color = color, filled = verified && (still || reachedCloud))
+                }
             }
-            Symbol(Glyph.SMARTPHONE, Modifier.align(Alignment.CenterStart).offset(y = rise), 24.dp, tone.accent)
-            Symbol(Glyph.CLOUD, Modifier.align(Alignment.CenterEnd).offset(y = -rise), 24.dp, tone.accent, filled = verified)
         }
-        val enabled = kind != Kind.DISCONNECTING
         Column(
             Modifier.width(circle).testTag("vpn-control")
                 .semantics { stateDescription = Status.headline(kind) }
                 .then(if (inside) Modifier.clip(CircleShape) else Modifier)
+                .trackCardPress { pressed = it }
                 .clickable(enabled = enabled, role = Role.Button) {
                     Haptics.cue(context, Haptics.Cue.TAP)
                     onClick()
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(circle).then(if (enabled) Modifier.cardPress(.93f) else Modifier),
+            Box(Modifier.size(circle).graphicsLayer { scaleX = scale; scaleY = scale },
                 contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(diameter)) {
-                    morph.toPath(progress.value.coerceIn(0f, 1f), path)
-                    path.transform(Matrix().apply { scale(size.width, size.height) })
-                    drawPath(path, tone.accent)
-                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(contentAlignment = Alignment.Center) {
-                        key(glyph) { Symbol(glyph, size = 72.dp, color = tone.onAccent, filled = verified) }
+                    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                        if (!still && (kind == Kind.CONNECTING || kind == Kind.CHECKING || kind == Kind.DISCONNECTING)) {
+                            Symbol(Glyph.SHIELD, size = 36.dp, color = tone.onAccent)
+                            CircularProgressIndicator(Modifier.size(60.dp), color = tone.onAccent,
+                                strokeWidth = 3.dp, trackColor = tone.onAccent.copy(alpha = .16f))
+                        } else key(glyph) { Symbol(glyph, size = 72.dp, color = tone.onAccent, filled = verified) }
                         if (verified) Symbol(Glyph.CHECK, Modifier.drawWithContent {
-                            val fraction = ((seal() - 0.25f) * 2f).coerceIn(0f, 1f)
+                            val fraction = (if (still) 1f else (travel.value - .5f) * 3f).coerceIn(0f, 1f)
                             clipRect(right = size.width * fraction) { this@drawWithContent.drawContent() }
                         }, size = 38.dp, color = tone.accent, bold = true)
                     }
@@ -153,6 +194,29 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
                 }
             }
             if (!inside) Text(action, color = tone.accent, style = labelStyle, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Measure along each curve so the dots are evenly spaced even on narrow screens. */
+private class RouteLeg(path: Path, density: Density) {
+    private val measure = PathMeasure().apply { setPath(path, false) }
+    private val segment = Path()
+    private val stroke = Stroke(with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
+    private val intervals = (measure.length / with(density) { 10.dp.toPx() }).roundToInt().coerceAtLeast(1)
+    private val dots = List(intervals + 1) { measure.getPosition(measure.length * it / intervals) }
+
+    fun draw(scope: DrawScope, color: Color, fraction: Float) = with(scope) {
+        val fill = fraction.coerceIn(0f, 1f)
+        val dot = color.copy(alpha = color.alpha * .65f)
+        val first = if (fill == 0f) 0 else (fill * intervals).toInt() + 1
+        for (i in first..intervals) drawCircle(dot, stroke.width * .64f, dots[i])
+        if (fill > 0f) {
+            segment.reset()
+            val end = measure.length * fill
+            measure.getSegment(0f, end, segment)
+            drawPath(segment, color, style = stroke)
+            if (fill < 1f) drawCircle(color, stroke.width * 1.4f, measure.getPosition(end))
         }
     }
 }

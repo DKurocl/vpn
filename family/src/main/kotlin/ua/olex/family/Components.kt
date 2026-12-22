@@ -488,6 +488,14 @@ fun MainSwitchBar(title: String, checked: Boolean, enabled: Boolean = true, onCh
 }
 
 
+/** Share one press spring between a control and artwork painted behind it. */
+@Composable
+fun pressScale(down: Boolean, depth: Float) = androidx.compose.animation.core.animateFloatAsState(
+    if (down && !decorationOff) depth else 1f,
+    if (decorationOff) androidx.compose.animation.core.snap() else if (down) FamilyMotion.cardDown else FamilyMotion.cardUp,
+    label = "card press",
+)
+
 /**
  * A card or tile under the finger: it dips in fast and comes back with one soft, small overshoot
  * (the owner found a harder rebound abrupt). Read in the draw phase; no recomposition while pressed.
@@ -496,11 +504,21 @@ fun MainSwitchBar(title: String, checked: Boolean, enabled: Boolean = true, onCh
 fun Modifier.cardPress(depth: Float = 0.96f): Modifier {
     if (decorationOff) return this
     var down by remember { mutableStateOf(false) }
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) depth else 1f,
-        if (down) FamilyMotion.cardDown else FamilyMotion.cardUp, label = "card press")
-    return this.pointerInput(Unit) {
-        awaitEachGesture { awaitFirstDown(requireUnconsumed = false); down = true; try { waitForUpOrCancellation() } finally { down = false } }
-    }.graphicsLayer { scaleX = scale; scaleY = scale }
+    val scale by pressScale(down, depth)
+    return trackCardPress { down = it }.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+/** Observe the initial touch without consuming it. Scrolling cancels the press. */
+@Composable
+fun Modifier.trackCardPress(onChange: (Boolean) -> Unit): Modifier {
+    val notify by androidx.compose.runtime.rememberUpdatedState(onChange)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            notify(true)
+            try { waitForUpOrCancellation() } finally { notify(false) }
+        }
+    }
 }
 
 
