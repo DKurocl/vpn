@@ -3,6 +3,7 @@ package com.dku.pixelvpn
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -44,16 +45,38 @@ object Widgets {
         ids.forEach { manager.updateAppWidget(it, views(ctx)) }
     }
 
-    /** All three layouts; the launcher picks by the slot's size. */
-    fun views(ctx: Context) = RemoteViews(
+    /** Use one snapshot across sizes so resizing cannot reveal a different route. */
+    fun views(ctx: Context): RemoteViews {
+        val check = Health.check.value
+        val state = HomeState(Status.of(Vpn.phase.value, check.state), check,
+            monthBytes = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())), pauseUntil = Prefs.pauseUntil(ctx))
+        return layouts(ctx, state, click(ctx))
+    }
+
+    private fun layouts(ctx: Context, state: HomeState, toggle: PendingIntent?) = RemoteViews(
         mapOf(
-            SizeF(40f, 40f) to build(ctx, R.layout.widget_small),
-            SizeF(150f, 40f) to build(ctx, R.layout.widget_wide),
-            SizeF(200f, 130f) to build(ctx, R.layout.widget_dashboard),
+            SizeF(40f, 40f) to build(ctx, R.layout.widget_small, state, toggle),
+            SizeF(150f, 60f) to build(ctx, R.layout.widget_wide, state, toggle, compact = true),
+            SizeF(216f, 60f) to build(ctx, R.layout.widget_wide, state, toggle),
+            SizeF(320f, 180f) to build(ctx, R.layout.widget_dashboard, state, toggle),
         ),
     )
 
-    private fun kind() = Status.of(Vpn.phase.value, Health.check.value.state)
+    /** The picker must never include the owner's real connection or private usage history. */
+    internal val sample = HomeState(Status.Kind.PROTECTED,
+        Health.Check(Health.State.PROTECTED, transport = "Wi-Fi", city = "Frankfurt", latencyMs = 31),
+        monthBytes = 2_400_000_000)
+
+    fun publishPreview(ctx: Context) {
+        val manager = AppWidgetManager.getInstance(ctx) ?: return
+        val provider = ComponentName(ctx, VpnWidget::class.java)
+        val categories = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN or AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+        val info = manager.getInstalledProvidersForPackage(ctx.packageName, android.os.Process.myUserHandle())
+            .firstOrNull { it.provider == provider } ?: return
+        if (info.generatedPreviewCategories and categories != categories) {
+            manager.setWidgetPreview(provider, categories, layouts(ctx, sample, null))
+        }
+    }
 
     /** Tap: toggle in place; with no profile or no VPN consent yet, open the app instead. */
     private fun click(ctx: Context): PendingIntent {
@@ -62,11 +85,12 @@ object Widgets {
         else PendingIntent.getBroadcast(ctx, 2, Intent(ctx, VpnWidget::class.java).setAction(VpnWidget.ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun pausedUntil(ctx: Context) = "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(Prefs.pauseUntil(ctx)))
-
-    private fun build(ctx: Context, layout: Int) = RemoteViews(ctx.packageName, layout).apply {
-        val k = kind()
-        val check = Health.check.value
+    internal fun build(
+        ctx: Context, layout: Int, state: HomeState, toggle: PendingIntent?, compact: Boolean = false,
+    ) = RemoteViews(ctx.packageName, layout).apply {
+        val k = state.kind
+        val check = state.check
+        fun pausedUntil() = "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
         setCompoundButtonChecked(R.id.w_button, k.on || k == Status.Kind.CONNECTING)
         setImageViewResource(R.id.w_glyph, when {
             k == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
@@ -75,29 +99,43 @@ object Widgets {
             k == Status.Kind.PAUSED -> R.drawable.w_glyph_pause
             else -> R.drawable.w_glyph_power
         })
-        setInt(R.id.w_glyph, "setColorFilter", ctx.getColor(if (k.on || k == Status.Kind.CONNECTING) R.color.w_on_on else R.color.w_on_off))
+        val (disc, glyph) = when {
+            k == Status.Kind.PROTECTED -> R.color.w_good to R.color.w_on_good
+            k == Status.Kind.PAUSED || (k == Status.Kind.PROBLEM && check.portal) -> R.color.w_warn to R.color.w_on_warn
+            k == Status.Kind.PROBLEM -> R.color.w_bad to R.color.w_on_bad
+            k.on || k == Status.Kind.CONNECTING -> R.color.w_on to R.color.w_on_on
+            else -> R.color.w_off to R.color.w_on_off
+        }
+        setColorStateList(R.id.w_button, "setBackgroundTintList", disc)
+        setColorStateList(R.id.w_glyph, "setImageTintList", glyph)
         setContentDescription(R.id.w_button, "VPN: ${Status.headline(k)}")
-        setOnClickPendingIntent(R.id.w_button, click(ctx))
+        if (toggle != null) setOnClickPendingIntent(R.id.w_button, toggle)
         if (layout == R.layout.widget_small) return@apply
 
-        val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        setOnClickPendingIntent(R.id.w_root, open)
-        setTextViewText(R.id.w_title, Status.headline(k))
-        val month = Format.bytes(Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())))
+        if (toggle != null) {
+            val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            setOnClickPendingIntent(android.R.id.background, open)
+        }
+        setTextViewText(R.id.w_title, if (compact && k != Status.Kind.PROTECTED) Status.short(k) else Status.headline(k))
+        val month = Format.bytes(state.monthBytes)
         val where = listOfNotNull(check.place ?: check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ")
         if (layout == R.layout.widget_wide) {
             setTextViewText(R.id.w_subtitle, when {
+                compact && k == Status.Kind.PROTECTED -> check.city ?: check.transport ?: month
+                compact && k == Status.Kind.PAUSED -> DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
+                compact && k == Status.Kind.SETUP -> "Import"
+                compact && k != Status.Kind.PROBLEM -> month
                 k == Status.Kind.PROTECTED -> listOfNotNull(check.city, "$month this month").joinToString(" · ")
                 k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
                 k == Status.Kind.SETUP -> "Open to import your profile"
-                k == Status.Kind.PAUSED -> pausedUntil(ctx)
+                k == Status.Kind.PAUSED -> pausedUntil()
                 else -> "$month this month"
             })
             return@apply
         }
         setTextViewText(R.id.w_status, when (k) {
             Status.Kind.PROTECTED, Status.Kind.CHECKING -> check.transport ?: ""
-            Status.Kind.PAUSED -> pausedUntil(ctx)
+            Status.Kind.PAUSED -> pausedUntil()
             else -> ""
         })
         setTextViewText(R.id.w_subtitle, when {
@@ -107,7 +145,7 @@ object Widgets {
             k == Status.Kind.PROTECTED -> where.ifEmpty { "Through your server" }
             k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
             k == Status.Kind.SETUP -> "Open to import your profile"
-            k == Status.Kind.PAUSED -> "Comes back by itself"
+            k == Status.Kind.PAUSED -> "Tap to resume now"
             else -> "Tap the switch to connect"
         })
         setTextViewText(R.id.w_month, "$month through your server this month")

@@ -10,7 +10,7 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 | `Health.kt` | The connection check and `Status` (one state for app, tile, widget) |
 | `Store.kt` | Settings and the Keystore-encrypted profile (migrates 0.2's plain `.conf`) |
 | `Logic.kt` | Pure decisions, unit-tested: profile rules, routes, rates, usage, watchdog, formatting |
-| `HomeScreen.kt`, `ShieldButton.kt`, `Pages.kt` | UI; `Navigation.kt`, `Components.kt`, `Theme.kt` shared with Earbuds |
+| `HomeScreen.kt`, `RouteIllustration.kt`, `Pages.kt` | Compose pages and status illustration using the shared `:family` kit |
 | `Tile.kt`, `Widgets.kt`, `VpnFunctions.kt`, `App.kt` | Quick Settings, widget, Gemini, boot restore |
 | `Notices.kt` | Pause countdown (Live Update) and its alarm, "VPN is off" heads-up |
 | `server/alt-ports.sh` | Server side of the port fallback (UDP 443 and 53 to WireGuard) |
@@ -31,23 +31,17 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   a speed test or other tools (owner: keep the VPN simple). Next: AmneziaWG obfuscation as the last
   automatic step, for networks that recognise WireGuard itself (needs the native library built from source).
 
-## 1.2: same craft as Earbuds
+## System surfaces and motion
 
-- Icons: Material Symbols Rounded from the variable font (`res/font/material_symbols.ttf`, subset);
-  `AppIcon` animates fill and weight (the shield's check fills in when protected, thickens under
-  the finger). `material-icons-extended` is gone.
-- Type: Google Sans Flex bundled (`res/font/google_sans_flex.ttf`, OFL) with opsz and ROND axes.
-- Numbers on Home roll digit by digit with tabular figures; page motion uses Android's emphasized
-  curve (`EmphasizedEasing`, pure Kotlin so renders work).
-- Haptics (`Haptics.kt`): one vocabulary. Protected is a seal (deep press, then a click), off lets
-  go, a pause breathes out, a failure knocks twice, a tap on the shield ticks. Shaped with Android
-  16 envelope effects on the Pixel; three takes per cue in Settings › Vibrations. Protected is
-  felt once per connection, not on later route re-checks.
-- Opening (`Intro.kt`, `docs/icon/splash.py`), as Google's apps do it, played off the launcher
-  icon itself: Android shows the icon in its white circle and plays its gesture (650 ms: the check
-  is taken back and drawn again, the shield breathes, one teal ring goes out). Then that circle
-  comes down onto Home's button on the emphasized curve while the splash dissolves; the button
-  springs in as it lands and the page fades up. Fresh starts only; nothing is drawn over the app.
+- The adaptive launcher, themed layer and splash share the keyhole silhouette in
+  `ic_launcher_foreground.xml`. The 420 ms gesture plays on the system splash window.
+  `SplashHandoff` reveals the content only when Android supplies this window.
+- `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
+  The header icons respond to a press. On Home the line fills in and the shield gains its
+  check only when the route is verified. A pause keeps the timed resume until Use VPN is off.
+- `Tile.kt` supplies final resting icons for first display and reduced motion. The shade host
+  controls playback of the animated vectors. Widget picker previews use synthetic data.
+- Haptics use the VPN switch and status changes. Protected is felt once per connection.
 
 ## Still to try on the phone
 

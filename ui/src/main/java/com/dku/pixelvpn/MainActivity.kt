@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(shortcut: String?, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Widgets.publishPreview(ctx.applicationContext) } }
     val scope = rememberCoroutineScope()
     val messages = remember { Messages() }
     val show: (String) -> Unit = messages::show

@@ -124,25 +124,35 @@ class ScreenshotTest : GalleryFixture() {
         LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Frankfurt, Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
     }
 
-    /** The widget at its three sizes, as the launcher would inflate it (no profile yet: setup state). */
-    @Test fun widgets() {
+    @Test fun widgets() = renderWidgets()
+
+    @Test @Config(qualifiers = "w448dp-h960dp-notnight-xxhdpi")
+    fun widgetsLight() = renderWidgets()
+
+    private fun renderWidgets() {
         val ctx = compose.activity
         val host = FrameLayout(ctx)
         val d = ctx.resources.displayMetrics.density
-        val views = Widgets.views(ctx)
-        fun sized(w: Int, h: Int) = views.apply(ctx, host).also {
-            // RemoteViews built from a size map applies the closest layout to the host's size.
-            it.layoutParams = FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt())
+        fun add(state: HomeState, layout: Int, w: Int, h: Int, x: Int, y: Int) {
+            val widget = Widgets.build(ctx, layout, state, null, compact = w < 216).apply(ctx, host)
+            widget.jumpDrawablesToCurrentState()
+            host.addView(widget, FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt()).apply {
+                leftMargin = (x * d).toInt()
+                topMargin = (y * d).toInt()
+            })
         }
-        val wide = android.widget.RemoteViews(ctx.packageName, R.layout.widget_wide).apply(ctx, host)
-        val small = android.widget.RemoteViews(ctx.packageName, R.layout.widget_small).apply(ctx, host)
-        val dash = android.widget.RemoteViews(ctx.packageName, R.layout.widget_dashboard).apply(ctx, host)
-        host.addView(wide, FrameLayout.LayoutParams((260 * d).toInt(), (72 * d).toInt()))
-        host.addView(small, FrameLayout.LayoutParams((72 * d).toInt(), (72 * d).toInt()).apply { topMargin = (90 * d).toInt() })
-        host.addView(dash, FrameLayout.LayoutParams((400 * d).toInt(), (260 * d).toInt()).apply { topMargin = (180 * d).toInt() })
-        check(sized(80, 80) != null)
-        host.measure(View.MeasureSpec.makeMeasureSpec((420 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((460 * d).toInt(), View.MeasureSpec.EXACTLY))
+        val paused = HomeState(Status.Kind.PAUSED, pauseUntil = NOW + 900_000)
+        val problem = HomeState(Status.Kind.PROBLEM, Health.Check(message = "DNS didn't respond."))
+        add(Widgets.sample, R.layout.widget_wide, 150, 60, 8, 8)
+        add(paused, R.layout.widget_wide, 244, 60, 168, 8)
+        listOf(HomeState(Status.Kind.OFF), HomeState(Status.Kind.CHECKING), Widgets.sample, paused, problem)
+            .forEachIndexed { i, state -> add(state, R.layout.widget_small, 72, 72, 8 + 83 * i, 80) }
+        add(Widgets.sample, R.layout.widget_dashboard, 320, 180, 8, 164)
+        add(problem, R.layout.widget_dashboard, 400, 206, 8, 356)
+        host.measure(View.MeasureSpec.makeMeasureSpec((420 * d).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((570 * d).toInt(), View.MeasureSpec.EXACTLY))
         host.layout(0, 0, host.measuredWidth, host.measuredHeight)
-        save("widgets", host, Color.parseColor("#1B1B1F"))
+        val night = ctx.resources.configuration.isNightModeActive
+        save(if (night) "widgets" else "widgets-light", host, Color.parseColor(if (night) "#1B1B1F" else "#F4F2F7"))
     }
 }
