@@ -3,6 +3,7 @@
 package com.dku.pixelvpn
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -42,7 +44,7 @@ import kotlin.math.roundToInt
 
 /** The two ends of the route only join with a solid line after the exit check passes. */
 @Composable
-internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick: () -> Unit) {
+internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val action = when (kind) {
         Kind.SETUP -> "Import profile"
@@ -56,30 +58,41 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
     val target = when (kind) {
         Kind.PROTECTED -> MaterialShapes.Cookie12Sided
         Kind.PROBLEM -> MaterialShapes.Cookie4Sided
-        Kind.CONNECTING, Kind.DISCONNECTING, Kind.CHECKING -> MaterialShapes.SoftBurst
+        Kind.CONNECTING, Kind.DISCONNECTING, Kind.CHECKING -> MaterialShapes.Cookie9Sided
         Kind.PAUSED -> MaterialShapes.Cookie6Sided
         else -> MaterialShapes.Circle
     }
+    val still = decorationOff
+    val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind == Kind.DISCONNECTING
     val glyph = when (kind) {
         Kind.PROTECTED -> Glyph.SHIELD
         Kind.PROBLEM -> Glyph.WARNING
         Kind.PAUSED -> Glyph.PLAY_ARROW
         Kind.SETUP -> Glyph.VPN_KEY
-        Kind.CHECKING, Kind.CONNECTING, Kind.DISCONNECTING -> Glyph.SYNC
+        Kind.CHECKING, Kind.CONNECTING, Kind.DISCONNECTING -> if (still) Glyph.SYNC else Glyph.SHIELD
         Kind.OFF -> if (retry) Glyph.REFRESH else Glyph.POWER_SETTINGS_NEW
     }
-    val still = decorationOff
-    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val motion = MaterialTheme.motionScheme
+    val spatial = motion.defaultSpatialSpec<Float>()
+    val fastSpatial = motion.fastSpatialSpec<Float>()
+    val iconScale = if (still) null else animateFloatAsState(if (busy) .5f else 1f, fastSpatial, label = "Shield size")
     var from by remember { mutableStateOf(target) }
     var to by remember { mutableStateOf(target) }
+    val morph = remember(from, to) { Morph(from, to) }
     val progress = remember { Animatable(1f) }
     LaunchedEffect(target, still) {
         if (still) {
             from = target
             to = target
             progress.snapTo(1f)
-        } else if (to != target) {
-            from = to
+        } else if (target == to || target == from) {
+            // Cancellation or a quick retry can reverse the current morph in place.
+            progress.animateTo(if (target == to) 1f else 0f, spatial)
+        } else {
+            // Only hand off at a shared contour. The label and action change immediately.
+            val end = if (progress.value < .5f) 0f else 1f
+            if (progress.value != end) progress.animateTo(end, fastSpatial)
+            from = if (end == 1f) to else from
             to = target
             progress.snapTo(0f)
             progress.animateTo(1f, spatial)
@@ -93,13 +106,16 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
         else -> 0f
     }
     val travel = remember { Animatable(destination) }
-    val effects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    val effects = motion.slowEffectsSpec<Float>()
     LaunchedEffect(destination, still) {
         if (still || destination < travel.value) travel.snapTo(destination)
         else travel.animateTo(destination, effects)
     }
     val reachedCloud by remember { derivedStateOf { travel.value >= .99f } }
-    val morph = remember(from, to) { Morph(from, to) }
+    // The check and the colour move with the outgoing leg, including after a fast handshake.
+    val reveal = if (verified && !still) ((travel.value - .5f) * 3f).coerceIn(0f, 1f) else 1f
+    val color = if (reveal == 1f) tone.accent else lerp(MaterialTheme.colorScheme.primary, tone.accent, reveal)
+    val ink = if (reveal == 1f) tone.onAccent else lerp(MaterialTheme.colorScheme.onPrimary, tone.onAccent, reveal)
     val enabled = kind != Kind.DISCONNECTING
     var pressed by remember { mutableStateOf(false) }
     val scale by pressScale(pressed && enabled, .93f)
@@ -114,23 +130,22 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
         val hasRoute = maxWidth >= 256.dp
         val terminal = 40.dp
         val inset = 8.dp
-        val color = tone.accent
         Box(Modifier.fillMaxWidth().height(circle).drawWithCache {
             val radius = size.height / 2f
             val middle = size.width / 2f
             val hubY = radius - if (inside) label.height / 2f else 0f
-            val shoulder = radius - 14.dp.toPx()
             val stop = 42.dp.toPx()
             val edge = inset.toPx() + terminal.toPx() / 2
             val gap = (inset + terminal + 4.dp).toPx()
-            // The curves meet the two terminals vertically and the shield horizontally.
+            // Tangents at both ends keep the route level beside the icons.
+            val bend = (middle - stop - gap) * .48f
             val left = RouteLeg(Path().apply {
-                moveTo(edge, size.height - gap)
-                cubicTo(edge, hubY, middle - shoulder, hubY, middle - stop, hubY)
+                moveTo(gap, size.height - edge)
+                cubicTo(gap + bend, size.height - edge, middle - stop - bend, hubY, middle - stop, hubY)
             }, this)
             val right = RouteLeg(Path().apply {
                 moveTo(middle + stop, hubY)
-                cubicTo(middle + shoulder, hubY, size.width - edge, hubY, size.width - edge, gap)
+                cubicTo(middle + stop + bend, hubY, size.width - gap - bend, edge, size.width - gap, edge)
             }, this)
             val shape = Path()
             val matrix = Matrix()
@@ -142,32 +157,37 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
                 matrix.translate(center.x - diameter / 2, center.y - diameter / 2)
                 matrix.scale(diameter, diameter)
                 shape.transform(matrix)
-                drawCircle(color.copy(alpha = .12f), radius)
                 if (hasRoute) {
                     left.draw(this, color, position * 2f)
                     right.draw(this, color, position * 2f - 1f)
                 }
                 drawPath(shape, color)
                 if (hasRoute) clipPath(shape) {
-                    val ink = tone.onAccent.copy(alpha = .64f)
-                    left.draw(this, ink, position * 2f)
-                    right.draw(this, ink, position * 2f - 1f)
+                    val line = ink.copy(alpha = .64f)
+                    left.draw(this, line, position * 2f)
+                    right.draw(this, line, position * 2f - 1f)
                 }
             }
         }) {
             if (hasRoute) {
-                val disc = Modifier.padding(inset).size(terminal).background(color.copy(alpha = .12f), CircleShape)
-                Box(disc.align(AbsoluteAlignment.BottomLeft), contentAlignment = Alignment.Center) {
-                    Symbol(Glyph.SMARTPHONE, size = 24.dp, color = color)
+                val disc = Modifier.padding(inset).size(terminal)
+                val connected = verified && (still || reachedCloud)
+                val tint = color.copy(alpha = .12f)
+                Box(disc.align(AbsoluteAlignment.BottomLeft).background(if (verified) color else tint, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Symbol(Glyph.SMARTPHONE, size = 24.dp, color = if (verified) ink else color)
                 }
-                Box(disc.align(AbsoluteAlignment.TopRight), contentAlignment = Alignment.Center) {
-                    Symbol(Glyph.CLOUD, size = 24.dp, color = color, filled = verified && (still || reachedCloud))
+                Box(disc.align(AbsoluteAlignment.TopRight).background(if (connected) color else tint, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    key(verified) {
+                        Symbol(Glyph.CLOUD, size = 24.dp, color = if (connected) ink else color, filled = connected)
+                    }
                 }
             }
         }
         Column(
             Modifier.width(circle).testTag("vpn-control")
-                .semantics { stateDescription = Status.headline(kind) }
+                .semantics { stateDescription = headline }
                 .then(if (inside) Modifier.clip(CircleShape) else Modifier)
                 .trackCardPress { pressed = it }
                 .clickable(enabled = enabled, role = Role.Button) {
@@ -180,17 +200,22 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, retry: Boolean, onClick
                 contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                        if (!still && (kind == Kind.CONNECTING || kind == Kind.CHECKING || kind == Kind.DISCONNECTING)) {
-                            Symbol(Glyph.SHIELD, size = 36.dp, color = tone.onAccent)
-                            CircularProgressIndicator(Modifier.size(60.dp), color = tone.onAccent,
-                                strokeWidth = 3.dp, trackColor = tone.onAccent.copy(alpha = .16f))
-                        } else key(glyph) { Symbol(glyph, size = 72.dp, color = tone.onAccent, filled = verified) }
+                        key(glyph) {
+                            Symbol(glyph, Modifier.graphicsLayer { scaleX = iconScale?.value ?: 1f; scaleY = scaleX },
+                                size = 72.dp, color = ink, filled = verified)
+                        }
+                        if (iconScale != null && busy) {
+                            // Reveal the ring only once the shrinking shield fits inside it.
+                            CircularProgressIndicator(Modifier.size(64.dp).graphicsLayer {
+                                alpha = ((.8f - iconScale.value) / .3f).coerceIn(0f, 1f)
+                            }, color = ink,
+                                strokeWidth = 3.dp, trackColor = ink.copy(alpha = .16f))
+                        }
                         if (verified) Symbol(Glyph.CHECK, Modifier.drawWithContent {
-                            val fraction = (if (still) 1f else (travel.value - .5f) * 3f).coerceIn(0f, 1f)
-                            clipRect(right = size.width * fraction) { this@drawWithContent.drawContent() }
-                        }, size = 38.dp, color = tone.accent, bold = true)
+                            clipRect(right = size.width * reveal) { this@drawWithContent.drawContent() }
+                        }, size = 38.dp, color = color, bold = true)
                     }
-                    if (inside) Text(action, color = tone.onAccent, style = labelStyle)
+                    if (inside) Text(action, color = ink, style = labelStyle)
                 }
             }
             if (!inside) Text(action, color = tone.accent, style = labelStyle, textAlign = TextAlign.Center)

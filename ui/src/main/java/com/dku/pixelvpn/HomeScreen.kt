@@ -59,11 +59,16 @@ fun HomeScreen(
         onRefresh = onCheck, busy = s.kind == Kind.CHECKING, refreshEnabled = active && s.kind != Kind.CHECKING) {
         val tone = s.tone()
         val failure = s.error.takeIf { s.kind == Kind.OFF }
+        val headline = when {
+            failure != null -> "Couldn't connect"
+            s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
+            else -> Status.headline(s.kind)
+        }
         // Resize the block as one unit. Old route and traffic data disappear immediately.
         Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val center = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 24.dp)
-                RouteButton(s.kind, tone, retry = failure != null) {
+                RouteButton(s.kind, tone, headline, retry = failure != null) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
                         Kind.OFF, Kind.PAUSED -> onUseVpn(true)
@@ -72,11 +77,7 @@ fun HomeScreen(
                     }
                 }
                 Text(
-                    when {
-                        failure != null -> "Couldn't connect"
-                        s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
-                        else -> Status.headline(s.kind)
-                    },
+                    headline,
                     center.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.headlineMediumEmphasized,

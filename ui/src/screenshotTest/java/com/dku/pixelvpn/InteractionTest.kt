@@ -1,6 +1,7 @@
 package com.dku.pixelvpn
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -48,6 +49,36 @@ class InteractionTest : GalleryFixture() {
         }
         compose.onNodeWithText("Turn off VPN").performClick()
         compose.runOnIdle { assertEquals(false, command) }
+    }
+
+    @Test fun rapidChangesKeepTheControlAndAnnounceTheCurrentStatus() {
+        var state by mutableStateOf(HomeState(Status.Kind.OFF))
+        compose.setContent { FamilyTheme { HomeScreen(state) } }
+        val control = compose.onNodeWithTag("vpn-control")
+        val bounds = control.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        fun show(next: HomeState, expected: String) {
+            compose.runOnIdle { state = next }
+            // Dispatch layout between frames so the subcomposed button receives each state.
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText(expected).assertExists()
+            val node = control.fetchSemanticsNode()
+            assertEquals(bounds, node.boundsInRoot)
+            assertEquals(expected, node.config[SemanticsProperties.StateDescription])
+        }
+        show(HomeState(Status.Kind.CONNECTING), "Connecting…")
+        show(HomeState(Status.Kind.DISCONNECTING), "Disconnecting…")
+        show(HomeState(Status.Kind.OFF), "Not protected")
+        show(HomeState(Status.Kind.CONNECTING), "Connecting…")
+        show(HomeState(Status.Kind.PROTECTED, protectedCheck), "Protected")
+        show(HomeState(Status.Kind.CHECKING), "Checking route")
+        show(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, portal = true)), "Sign in to Wi-Fi")
+        show(HomeState(Status.Kind.OFF, error = "Server unavailable"), "Couldn't connect")
+        compose.mainClock.autoAdvance = true
+        control.assertTextEquals("Try again").assertIsEnabled()
     }
 
     @Test fun setupUsesImportInsteadOfAnInactiveSwitch() {

@@ -75,6 +75,17 @@ class ScreenshotTest : GalleryFixture() {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, now = NOW))
     }
 
+    @Config(qualifiers = "w320dp-h640dp-notnight-xhdpi")
+    @Test fun narrowPaused() = shoot("home-narrow-paused") {
+        HomeScreen(HomeState(Status.Kind.PAUSED, now = NOW, pauseUntil = NOW + 300_000))
+    }
+
+    @Test fun checkingWithoutMotion() = shoot("home-checking-still") {
+        androidx.compose.runtime.CompositionLocalProvider(ua.olex.family.LocalPowerSave provides true) {
+            HomeScreen(HomeState(Status.Kind.CHECKING, now = NOW))
+        }
+    }
+
     @Test fun connecting() = shoot("home-connecting") { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
     @Test fun protectedHome() = shoot("home-protected") {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
