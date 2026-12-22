@@ -159,7 +159,12 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$file"
           certs="$("$tools/apksigner" verify --print-certs "$file")"
           # Owner certificate from the published build-34 APK.
-          grep -Fxq 'Signer #1 certificate SHA-256 digest: 5c2e57db99715e0fc65befdcf8febd1a00222a104a24d635f27f97d949abc107' <<< "$certs"
+          # Build Tools 37 changed the signer label. Compare the digest itself.
+          digests="$(awk '/certificate SHA-256 digest:/ {print $NF}' <<< "$certs" | sort -u)"
+          if [[ "$digests" != "5c2e57db99715e0fc65befdcf8febd1a00222a104a24d635f27f97d949abc107" ]]; then
+            echo "::error::Unexpected signing certificate or missing SHA-256 digest"
+            exit 1
+          fi
           manifest="$("$tools/aapt2" dump badging "$file")"
           code="$(sed -n "s/^package: name='com\.dku\.pixelvpn' versionCode='\([0-9]*\)'.*/\1/p" <<< "$manifest")"
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
