@@ -471,16 +471,14 @@ fun FamilyChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
 
 /** Android's main switch: the one on/off a whole page depends on, a tall pill in the primary container above the other settings. */
 @Composable
-fun MainSwitchBar(
-    title: String, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
-    feedback: (Boolean) -> Unit = rememberHaptics()::toggle, onChange: (Boolean) -> Unit,
-) {
+fun MainSwitchBar(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
     val press = remember { MutableInteractionSource() }
     Surface(
-        onClick = { feedback(!checked); onChange(!checked) },
+        onClick = { haptics.toggle(!checked); onChange(!checked) },
         enabled = enabled, shape = RoundedCornerShape(36.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, interactionSource = press,
-        modifier = modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { role = Role.Switch; toggleableState = ToggleableState(checked) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { role = Role.Switch; toggleableState = ToggleableState(checked) },
     ) {
         Row(Modifier.padding(start = 28.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), modifier = Modifier.weight(1f))

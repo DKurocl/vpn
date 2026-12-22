@@ -13,7 +13,7 @@ import android.os.VibratorManager
  *
  * Each cue means one thing and feels like it: protected is a seal (a deep press that locks with
  * a click), off lets go (a short fade), a pause is a soft breath out, a failure two quick knocks,
- * and a tap on the VPN switch one light tick. On the Pixel's actuator (Android 16+ envelope effects)
+ * and a tap on the central button one light tick. On the Pixel's actuator (Android 16+ envelope effects)
  * they are shaped in intensity and sharpness, the way Pixel's haptic ringtones are; elsewhere
  * they fall back to Android's primitives. Every cue has three takes; Settings › Vibrations plays
  * them and keeps the one chosen. Strength stays low, follows Android's touch-feedback switch
@@ -25,7 +25,7 @@ object Haptics {
         OFF("Turned off", "Letting go"),
         PAUSED("Paused", "A breath out"),
         REJECT("Couldn't connect", "Two quick knocks"),
-        TAP("VPN switch", "One light tick"),
+        TAP("Connection button", "One light tick"),
     }
 
     /** One way a cue can feel: a shaped envelope on Android 16+, primitives otherwise. */

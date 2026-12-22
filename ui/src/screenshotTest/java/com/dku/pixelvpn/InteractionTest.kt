@@ -8,7 +8,7 @@ import org.junit.Test
 import ua.olex.family.FamilyTheme
 
 class InteractionTest : GalleryFixture() {
-    @Test fun mainSwitchKeepsItsBoundsAcrossConnectionPhases() {
+    @Test fun shieldKeepsItsBoundsAcrossConnectionPhases() {
         var kind by mutableStateOf(Status.Kind.OFF)
         compose.setContent {
             FamilyTheme {
@@ -16,12 +16,12 @@ class InteractionTest : GalleryFixture() {
                     onUseVpn = { kind = if (it) Status.Kind.CONNECTING else Status.Kind.DISCONNECTING })
             }
         }
-        val control = compose.onNodeWithText("Use VPN")
-        control.assertIsOff().assertHeightIsEqualTo(72.dp).assertWidthIsEqualTo(416.dp)
+        val control = compose.onNodeWithTag("vpn-control")
+        control.assertTextEquals("Connect").assertHasClickAction().assertHeightIsEqualTo(216.dp).assertWidthIsEqualTo(216.dp)
         val initial = control.fetchSemanticsNode()
         val initialBounds = initial.boundsInRoot
         compose.mainClock.autoAdvance = false
-        control.performClick()
+        control.performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(Status.Kind.CONNECTING, kind) }
         for (phase in listOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED)) {
             if (phase != Status.Kind.CONNECTING) compose.runOnIdle { kind = phase }
@@ -31,11 +31,11 @@ class InteractionTest : GalleryFixture() {
                 assertEquals(initial.id, current.id)
                 assertEquals(initialBounds, current.boundsInRoot)
             }
-            control.assertIsOn()
+            control.assertTextEquals(if (phase == Status.Kind.CONNECTING) "Cancel" else "Disconnect")
         }
         compose.mainClock.autoAdvance = true
-        control.performClick()
-        control.assertIsOff().assertIsNotEnabled()
+        control.performTouchInput { click(center) }
+        control.assertTextEquals("Stopping").assertIsNotEnabled()
     }
 
     @Test fun turnOffWhilePausedCancelsResume() {
@@ -46,7 +46,7 @@ class InteractionTest : GalleryFixture() {
                     onUseVpn = { command = it })
             }
         }
-        compose.onNodeWithText("Use VPN").assertIsOn().performClick()
+        compose.onNodeWithText("Turn off VPN").performClick()
         compose.runOnIdle { assertEquals(false, command) }
     }
 
@@ -56,8 +56,32 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme { HomeScreen(HomeState(Status.Kind.SETUP), onImport = { imports++ }) }
         }
         compose.onNodeWithText("Use VPN").assertDoesNotExist()
-        compose.onNodeWithText("Import profile").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Import profile").performClick()
         compose.runOnIdle { assertEquals(1, imports) }
+    }
+
+    @Test fun scrollingFromTheShieldDoesNotDisconnect() {
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, now = NOW),
+                    onUseVpn = { error("Scrolling must not toggle VPN") })
+            }
+        }
+        compose.onNodeWithTag("vpn-control").performTouchInput { swipeUp() }
+        compose.onNodeWithText("Protected").assertExists()
+    }
+
+    @Test fun cancelAndRetryUseTheVisibleAction() {
+        var state by mutableStateOf(HomeState(Status.Kind.CONNECTING))
+        val commands = mutableListOf<Boolean>()
+        compose.setContent { FamilyTheme { HomeScreen(state, onUseVpn = { commands += it }) } }
+        val control = compose.onNodeWithTag("vpn-control")
+        control.assertTextEquals("Cancel").performClick()
+        compose.runOnIdle { state = HomeState(Status.Kind.OFF, error = "Server unavailable") }
+        control.assertTextEquals("Try again").performClick()
+        compose.runOnIdle { state = HomeState(Status.Kind.PROBLEM) }
+        control.assertTextEquals("Disconnect").performClick()
+        compose.runOnIdle { assertEquals(listOf(false, true, false), commands) }
     }
 
     @Test fun recheckDoesNotReconnect() {
@@ -84,7 +108,7 @@ class InteractionTest : GalleryFixture() {
         compose.onNodeWithText("Pause VPN").performClick()
         compose.onNodeWithText("15 minutes").performClick()
         compose.onNodeWithContentDescription("15:00").assertExists()
-        compose.onNodeWithText("Resume now").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Resume now").performClick()
         compose.onNodeWithText("Protected").assertExists()
     }
 

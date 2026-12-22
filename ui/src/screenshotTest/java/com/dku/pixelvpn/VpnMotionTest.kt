@@ -6,7 +6,7 @@ import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,9 +52,12 @@ class VpnMotionTest : GalleryFixture() {
         }
         compose.mainClock.advanceTimeBy(800)
         record(12)
-        compose.onNodeWithText("Use VPN").performClick()
+        val control = compose.onNodeWithText("Connect")
+        control.performTouchInput { down(center) }
+        record(4)
+        control.performTouchInput { up() }
         record(16)
-        compose.onNodeWithText("Use VPN").assertIsOn()
+        compose.onNodeWithText("Cancel").assertExists()
         compose.runOnIdle { kind = Kind.CHECKING }
         record(22)
         compose.runOnIdle { kind = Kind.PROTECTED }

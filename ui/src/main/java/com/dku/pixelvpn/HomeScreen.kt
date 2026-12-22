@@ -7,12 +7,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
@@ -61,23 +59,18 @@ fun HomeScreen(
         onRefresh = onCheck, busy = s.kind == Kind.CHECKING, refreshEnabled = active && s.kind != Kind.CHECKING) {
         val tone = s.tone()
         val failure = s.error.takeIf { s.kind == Kind.OFF }
-        if (s.kind != Kind.SETUP) {
-            val context = LocalContext.current
-            // Pausing keeps the scheduled reconnect. Turning the switch off cancels it.
-            MainSwitchBar(
-                "Use VPN", checked = active || s.kind == Kind.CONNECTING || s.kind == Kind.PAUSED,
-                modifier = Modifier.semantics {
-                    if (s.kind == Kind.PAUSED) stateDescription = "Paused. Turn off to cancel automatic resume."
-                },
-                enabled = s.kind != Kind.DISCONNECTING,
-                feedback = { Haptics.cue(context, Haptics.Cue.TAP) }, onChange = onUseVpn,
-            )
-        }
         // Resize the block as one unit. Old route and traffic data disappear immediately.
         Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HeroCard(container = Surfaces.page) {
                 val center = Modifier.align(Alignment.CenterHorizontally)
-                RouteIllustration(s.kind, tone)
+                RouteButton(s.kind, tone, retry = failure != null) {
+                    when (s.kind) {
+                        Kind.SETUP -> onImport()
+                        Kind.OFF, Kind.PAUSED -> onUseVpn(true)
+                        Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED, Kind.PROBLEM -> onUseVpn(false)
+                        Kind.DISCONNECTING -> Unit
+                    }
+                }
                 Text(
                     when {
                         failure != null -> "Couldn't connect"
@@ -95,13 +88,8 @@ fun HomeScreen(
                 Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 when {
-                    failure != null -> FlowRow(Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        FamilyButton("Try again", { onUseVpn(true) }, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
-                        FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
-                    }
-                    s.kind == Kind.SETUP -> FamilyButton("Import profile", onImport, center, ButtonKind.PRIMARY, Glyph.FOLDER_OPEN)
-                    s.kind == Kind.PAUSED -> FamilyButton("Resume now", { onUseVpn(true) }, center, ButtonKind.PRIMARY, Glyph.PLAY_ARROW)
+                    failure != null -> FamilyButton("Dismiss", onDismissError, center, ButtonKind.TEXT)
+                    s.kind == Kind.PAUSED -> FamilyButton("Turn off VPN", { onUseVpn(false) }, center, ButtonKind.TEXT)
                     s.kind == Kind.PROBLEM && s.check.portal ->
                         FamilyButton("Pause to sign in", { onPause(5) }, center, ButtonKind.PRIMARY, Glyph.PAUSE)
                     s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, center, ButtonKind.PRIMARY, Glyph.REFRESH)

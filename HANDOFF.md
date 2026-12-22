@@ -10,7 +10,7 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 | `Health.kt` | The connection check and `Status` (one state for app, tile, widget) |
 | `Store.kt` | Settings and the Keystore-encrypted profile (migrates 0.2's plain `.conf`) |
 | `Logic.kt` | Pure decisions, unit-tested: profile rules, routes, rates, usage, watchdog, formatting |
-| `HomeScreen.kt`, `RouteIllustration.kt`, `Pages.kt` | Compose pages and status illustration using the shared `:family` kit |
+| `HomeScreen.kt`, `RouteButton.kt`, `Pages.kt` | Compose pages and status illustration using the shared `:family` kit |
 | `Tile.kt`, `Widgets.kt`, `VpnFunctions.kt`, `App.kt` | Quick Settings, widget, Gemini, boot restore |
 | `Notices.kt` | Pause countdown (Live Update) and its alarm, "VPN is off" heads-up |
 | `server/alt-ports.sh` | Server side of the port fallback (UDP 443 and 53 to WireGuard) |
@@ -38,10 +38,10 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   `SplashHandoff` reveals the content only when Android supplies this window.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
-  check only when the route is verified. A pause keeps the timed resume until Use VPN is off.
+  check only when the route is verified. A pause keeps the timed resume until you tap Turn off VPN.
 - `Tile.kt` supplies final resting icons for first display and reduced motion. The shade host
   controls playback of the animated vectors. Widget picker previews use synthetic data.
-- Haptics use the VPN switch and status changes. Protected is felt once per connection.
+- Haptics use the central button and status changes. Protected is felt once per connection.
 
 ## Still to try on the phone
 
