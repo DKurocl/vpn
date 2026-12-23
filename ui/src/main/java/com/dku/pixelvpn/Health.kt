@@ -5,19 +5,25 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.URI
+import java.net.UnknownHostException
 
 /**
  * Proof that traffic really leaves through the server: the exit IP and city (Cloudflare's trace,
@@ -36,7 +42,7 @@ object Health {
         val place: String? = null,
         val city: String? = null,
         val dns: Boolean? = null,
-        /** "Through the server" when the server has IPv6, "Blocked" when it has none: never around the tunnel. */
+        /** A failed HTTPS probe cannot distinguish a blocked route from an unavailable endpoint. */
         val ipv6: String? = null,
         val latencyMs: Long? = null,
         val message: String? = null,
@@ -50,7 +56,7 @@ object Health {
     private val _check = MutableStateFlow(Check())
     val check = _check.asStateFlow()
     private var job: Job? = null
-    private var lastNetwork: Pair<Network, String?>? = null
+    @Volatile private var lastNetwork: Pair<Network, String?>? = null
     private var registered = false
 
     private val cm get() = app.getSystemService(ConnectivityManager::class.java)
@@ -75,7 +81,15 @@ object Health {
     @Synchronized
     fun reset() {
         job?.cancel()
-        if (registered) { runCatching { cm.unregisterNetworkCallback(networks) }; registered = false }
+        job = null
+        if (registered) {
+            try {
+                cm.unregisterNetworkCallback(networks)
+            } catch (e: IllegalArgumentException) {
+                Vpn.note("Network callback already unregistered")
+            }
+            registered = false
+        }
         lastNetwork = null
         _check.value = Check()
     }
@@ -84,57 +98,112 @@ object Health {
     @Synchronized
     fun check() {
         if (Vpn.phase.value != Vpn.Phase.ON) return
-        if (!registered) { runCatching { cm.registerDefaultNetworkCallback(networks) }; registered = true }
+        if (!registered) {
+            try {
+                cm.registerDefaultNetworkCallback(networks)
+                registered = true
+            } catch (e: RuntimeException) {
+                Vpn.note("Network monitoring failed: ${e.javaClass.simpleName}")
+                _check.value = Check(State.PROBLEM, message = "Couldn't monitor network changes. Try again.")
+                return
+            }
+        }
         job?.cancel()
-        val transport = underlyingTransport()
-        _check.value = Check(State.CHECKING, transport)
+        _check.value = Check(State.CHECKING)
         job = scope.launch {
             delay(700)
             val expected = Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.host
-            val result = runCatching { inspect(expected, transport) }.getOrElse {
+            val network = cm.activeNetwork
+            val transport = underlyingTransport()
+            val result = try {
+                inspect(network, expected, transport)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Vpn.note("Route check failed: ${e.javaClass.simpleName}")
                 Check(State.PROBLEM, transport, message = "Couldn't run the check. Try again.")
-            }
-            // A blocking HTTP request can finish after a disconnect or another route check.
-            synchronized(this@Health) {
-                coroutineContext.ensureActive()
-                _check.value = result.copy(at = System.currentTimeMillis())
-            }
+            }.copy(at = System.currentTimeMillis())
+            if (!publish(network, result)) return@launch
             Vpn.note(
                 when (result.state) {
                     State.PROTECTED -> "Check: protected via ${result.exitIp} (${result.place ?: "unknown place"})"
                     else -> "Check: ${result.message}"
                 },
             )
+            // Neither of these optional probes determines whether the exit IP matches.
+            if (network != null && result.dns == true) {
+                try {
+                    val details = coroutineScope {
+                        val ipv6 = async {
+                            val trace = fetch(network, "https://[2606:4700:4700::1111]/cdn-cgi/trace")
+                            if (trace != null) "Reachable via VPN" else "Not verified"
+                        }
+                        result.copy(latencyMs = latency(network), ipv6 = ipv6.await())
+                    }
+                    publish(network, details)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: RuntimeException) {
+                    Vpn.note("Diagnostics unavailable: ${e.javaClass.simpleName}")
+                }
+            }
         }
     }
 
-    private fun inspect(expected: String?, transport: String?): Check {
-        val network = cm.activeNetwork
+    private suspend fun publish(network: Network?, result: Check): Boolean {
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val current = cm.activeNetwork
+        synchronized(this) {
+            context.ensureActive()
+            if (Vpn.phase.value != Vpn.Phase.ON) return false
+            if (network != current) {
+                check()
+                return false
+            }
+            _check.value = result
+            return true
+        }
+    }
+
+    private suspend fun inspect(network: Network?, expected: String?, transport: String?): Check {
         val caps = cm.getNetworkCapabilities(network)
-        if (network == null || caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) {
+        if (network == null || caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true ||
+            caps.ownerUid != android.os.Process.myUid()) {
             val portal = cm.allNetworksCaps().any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
             return Check(State.PROBLEM, transport, portal = portal,
                 message = if (portal) "This Wi-Fi wants you to sign in first." else "Android hasn't routed traffic into the VPN yet.")
         }
-        val dns = listOf("one.one.one.one", "api.ipify.org").any { host -> runCatching { network.getAllByName(host).isNotEmpty() }.getOrDefault(false) }
+        val dns = listOf("one.one.one.one", "api.ipify.org").any { host ->
+            currentCoroutineContext().ensureActive()
+            try {
+                network.getAllByName(host).isNotEmpty()
+            } catch (_: UnknownHostException) {
+                false
+            }
+        }
         if (!dns) {
             val portal = cm.allNetworksCaps().any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
             return Check(State.PROBLEM, transport, dns = false, portal = portal,
                 message = if (portal) "This Wi-Fi wants you to sign in first." else "DNS doesn't answer through the VPN.")
         }
 
-        val trace = fetch(network, "https://one.one.one.one/cdn-cgi/trace")?.lineSequence()
+        return verifyExit(expected, transport) { url -> fetch(network, url) }
+    }
+
+    internal suspend fun verifyExit(expected: String?, transport: String?, request: suspend (String) -> String?): Check {
+        val trace = request("https://one.one.one.one/cdn-cgi/trace")?.lineSequence()
             ?.mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1].trim() } }?.toMap().orEmpty()
-        var ip = trace["ip"]
-        if (ip != expected) fetch(network, "https://api.ipify.org")?.trim()?.takeIf { it.isNotEmpty() }?.let { ip = it }
+        // A second service must never override evidence of a different IPv4 exit.
+        val ip = trace["ip"]?.takeIf(ProfileRules::isIpv4) ?: run {
+            currentCoroutineContext().ensureActive()
+            request("https://api.ipify.org")?.trim()?.takeIf(ProfileRules::isIpv4)
+        }
         val place = Places.describe(trace["loc"], trace["colo"])
-        val ipv6 = if (fetch(network, "https://[2606:4700:4700::1111]/cdn-cgi/trace") != null) "Through the server" else "Blocked"
-        val latency = latency(network)
         val ok = ip != null && ip == expected
         return Check(
             state = if (ok) State.PROTECTED else State.PROBLEM,
             transport = transport, exitIp = ip, place = place, city = Places.city(trace["colo"]), dns = true,
-            ipv6 = ipv6, latencyMs = latency,
             message = when {
                 ok -> null
                 ip == null -> "The IP check didn't answer."
@@ -144,25 +213,35 @@ object Health {
     }
 
     /** TCP connect time to Cloudflare through the tunnel, best of three, ms. */
-    private fun latency(network: Network): Long? = (1..3).mapNotNull {
-        runCatching {
+    private suspend fun latency(network: Network): Long? = (1..3).mapNotNull {
+        currentCoroutineContext().ensureActive()
+        try {
             network.socketFactory.createSocket().use { s ->
                 val t = System.nanoTime()
                 s.connect(InetSocketAddress(Inet4Address.getByName("1.1.1.1"), 443), 3000)
                 (System.nanoTime() - t) / 1_000_000
             }
-        }.getOrNull()
+        } catch (_: IOException) {
+            null
+        }
     }.minOrNull()
 
-    private fun fetch(network: Network, url: String): String? = runCatching {
-        val c = network.openConnection(URI(url).toURL()) as HttpURLConnection
-        try {
-            c.connectTimeout = 5_000; c.readTimeout = 5_000; c.instanceFollowRedirects = false
-            if (c.responseCode != 200) null else c.inputStream.use { String(it.readNBytes(4096)) }
-        } finally {
-            c.disconnect()
+    private suspend fun fetch(network: Network, url: String): String? {
+        currentCoroutineContext().ensureActive()
+        return try {
+            val c = network.openConnection(URI(url).toURL()) as HttpURLConnection
+            try {
+                c.connectTimeout = 5_000
+                c.readTimeout = 5_000
+                c.instanceFollowRedirects = false
+                if (c.responseCode != 200) null else c.inputStream.use { String(it.readNBytes(4096)) }
+            } finally {
+                c.disconnect()
+            }
+        } catch (_: IOException) {
+            null
         }
-    }.getOrNull()
+    }
 
     @Suppress("DEPRECATION")
     private fun ConnectivityManager.allNetworksCaps() = allNetworks.mapNotNull { getNetworkCapabilities(it) }

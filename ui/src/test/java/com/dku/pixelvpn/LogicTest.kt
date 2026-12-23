@@ -1,5 +1,10 @@
 package com.dku.pixelvpn
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZoneId
@@ -78,16 +83,70 @@ class LogicTest {
 
     @Test fun watchdogOnlyForASilentTunnelOnAWorkingNetwork() {
         val now = 10_000_000L
-        val stuck = { net: Boolean, last: Long? -> Watchdog.shouldRestart(now, now - 5_000, now - 120_000, now - 300_000, now - 600_000, net, last) }
+        val stuck = { net: Boolean, last: Long? -> Watchdog.shouldRestart(now, now - 5_000, now - 120_000, now - 300_000, now - 600_000, { net }, last) }
         assertTrue(stuck(true, null))
         assertFalse("no network", stuck(false, null))
         assertFalse("restarted recently", stuck(true, now - 60_000))
+        val noQuery = { error("Healthy tunnels must not query Android networks") }
         // Idle (nothing sent) is not stuck, however old the handshake.
-        assertFalse(Watchdog.shouldRestart(now, now - 600_000, now - 600_000, now - 900_000, now - 3_600_000, true, null))
+        assertFalse(Watchdog.shouldRestart(now, now - 600_000, now - 600_000, now - 900_000, now - 3_600_000, noQuery, null))
         // Answers keep coming: fine.
-        assertFalse(Watchdog.shouldRestart(now, now - 1_000, now - 2_000, now - 300_000, now - 600_000, true, null))
+        assertFalse(Watchdog.shouldRestart(now, now - 1_000, now - 2_000, now - 300_000, now - 600_000, noQuery, null))
         // Just connected: give it time.
-        assertFalse(Watchdog.shouldRestart(now, now - 1_000, null, null, now - 30_000, true, null))
+        assertFalse(Watchdog.shouldRestart(now, now - 1_000, null, null, now - 30_000, noQuery, null))
+    }
+
+    @Test fun openingTheScreenInterruptsTheBackgroundInterval() = runBlocking {
+        val sampling = Sampling()
+        val next = async(start = CoroutineStart.UNDISPATCHED) { sampling.awaitNext() }
+        assertFalse(next.isCompleted)
+        sampling.watch()
+        withTimeout(1_000) { next.await() }
+        sampling.watch()
+        sampling.unwatch()
+        assertTrue(sampling.visible)
+        sampling.unwatch()
+        assertFalse(sampling.visible)
+    }
+
+    @Test fun verifiedIpv4DoesNotWaitForOtherProbes() = runBlocking {
+        var requests = 0
+        val result = Health.verifyExit("192.0.2.1", "Wi-Fi") {
+            requests++
+            "ip=192.0.2.1\nloc=DE\ncolo=FRA"
+        }
+        assertEquals(1, requests)
+        assertEquals(Health.State.PROTECTED, result.state)
+        assertEquals("Frankfurt, Germany", result.place)
+        assertNull(result.latencyMs)
+    }
+
+    @Test fun conflictingIpv4CannotBeOverriddenByFallback() = runBlocking {
+        val result = Health.verifyExit("192.0.2.1", null) { url ->
+            if ("ipify" in url) "192.0.2.1" else "ip=192.0.2.2"
+        }
+        assertEquals(Health.State.PROBLEM, result.state)
+        assertEquals("192.0.2.2", result.exitIp)
+    }
+
+    @Test fun fallbackRequiresAValidIpv4AndSkipsCancelledChecks() = runBlocking {
+        for (response in listOf("192.0.2.1", "error", null)) {
+            val result = Health.verifyExit("192.0.2.1", null) { url ->
+                if ("ipify" in url) response else "ip=2001:db8::1"
+            }
+            assertEquals(if (response == "192.0.2.1") Health.State.PROTECTED else Health.State.PROBLEM, result.state)
+        }
+        var requests = 0
+        val job = async {
+            Health.verifyExit("192.0.2.1", null) {
+                requests++
+                cancel()
+                null
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(1, requests)
     }
 
     @Test fun formats() {

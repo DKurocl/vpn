@@ -124,14 +124,14 @@ object Usage {
 object Watchdog {
     fun shouldRestart(
         now: Long, lastTxAt: Long?, lastRxAt: Long?, handshakeAt: Long?, upSince: Long,
-        networkUsable: Boolean, lastRestartAt: Long?,
+        networkUsable: () -> Boolean, lastRestartAt: Long?,
     ): Boolean {
-        if (!networkUsable || now - upSince < 90_000) return false
+        if (now - upSince < 90_000) return false
         if (lastRestartAt != null && now - lastRestartAt < 10 * 60_000) return false
         val sending = lastTxAt != null && now - lastTxAt < 30_000
         val silent = lastRxAt == null || (lastTxAt ?: 0) - lastRxAt > 60_000
         val stale = handshakeAt == null || now - handshakeAt > 180_000
-        return sending && silent && stale
+        return sending && silent && stale && networkUsable()
     }
 }
 

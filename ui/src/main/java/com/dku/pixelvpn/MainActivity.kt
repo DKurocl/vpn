@@ -38,7 +38,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dku.pixelvpn.Status.on
 import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,9 +89,6 @@ class MainActivity : ComponentActivity() {
         shortcut.value = intent.launchAction()
     }
 
-    override fun onStart() { super.onStart(); Vpn.watch() }
-    override fun onStop() { Vpn.unwatch(); super.onStop() }
-
     companion object { const val EXTRA_TURN = "turn" }
 }
 
@@ -105,23 +104,37 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
     val check by Health.check.collectAsStateWithLifecycle()
     val live by Vpn.live.collectAsStateWithLifecycle()
     val error by Vpn.error.collectAsStateWithLifecycle()
-    val log by Vpn.log.collectAsStateWithLifecycle()
     val kind = Status.of(phase, check.state)
 
-    // A clock for durations and "ago", once a second.
+    // Both Home and Settings can open the same page. Keep its parent in the saved route.
+    var route by rememberSaveable {
+        mutableStateOf(if (shortcut == LaunchAction.SETTINGS) Page.SETTINGS.name else null)
+    }
+    val showsRates = route == null || route?.substringAfterLast('/') == Page.DETAILS.name
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    // Only while the app is on screen: a minimised app has no clock to move.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, phase) {
+    LaunchedEffect(lifecycle, phase, showsRates) {
+        if (!showsRates) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                now = System.currentTimeMillis()
-                delay(1000)
+            val connected = phase == Vpn.Phase.ON
+            if (connected) Vpn.watch()
+            try {
+                while (true) {
+                    now = System.currentTimeMillis()
+                    // Idle pages only need the calendar to roll over.
+                    delay(if (connected || phase == Vpn.Phase.PAUSED) 1_000L else 60_000L)
+                }
+            } finally {
+                if (connected) Vpn.unwatch()
             }
         }
     }
-    val month = remember(now / 5000, phase) { Prefs.usage(ctx, Usage.monthKey(now)) }
-    val days = remember(now / 5000, phase) { Usage.lastDays(now, 30).map { Prefs.usageDay(ctx, it) } }
+    val usageWindow = now / 5_000
+    val today = remember(usageWindow) { Usage.dayKey(now) }
+    val dayKeys = remember(today) { Usage.lastDays(now, 30) }
+    val month = remember(usageWindow, phase) { Prefs.usage(ctx, Usage.monthKey(now)) }
+    // Prefs.addUsage writes both totals together. No need to re-read 30 unchanged days.
+    val days = remember(dayKeys, month) { dayKeys.map { Prefs.usageDay(ctx, it) } }
 
     // Felt, not only seen: each change of state has its own cue (Haptics).
     // "Protected" is felt once per connection, not on every later re-check of the route.
@@ -139,10 +152,6 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
         lastKind = kind
     }
 
-    // Both Home and Settings can open the same page. Keep its parent in the saved route.
-    var route by rememberSaveable {
-        mutableStateOf(if (shortcut == LaunchAction.SETTINGS) Page.SETTINGS.name else null)
-    }
     fun parent(path: String?) = path?.substringBeforeLast('/', "")?.ifEmpty { null }
     fun open(p: Page) {
         if (route?.substringAfterLast('/') != p.name) route = route?.let { "$it/${p.name}" } ?: p.name
@@ -221,7 +230,6 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
     var allowLan by remember { mutableStateOf(Prefs.allowLan(ctx)) }
     var bypass by remember { mutableStateOf(Prefs.bypass(ctx)) }
     var haptics by remember { mutableStateOf(Prefs.haptics(ctx)) }
-    var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     val clipboard = LocalClipboard.current
 
     val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days,
@@ -306,16 +314,21 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
                     }
                 }
                 Page.APPS -> {
-                    LaunchedEffect(Unit) { if (apps == null) apps = withContext(Dispatchers.IO) { launchableApps(ctx) } }
+                    val apps by produceState<List<AppEntry>?>(null) {
+                        value = withContext(Dispatchers.IO) { launchableApps(ctx) }
+                    }
                     AppsPage(apps, bypass, ::back) { pkg, on ->
                         bypass = if (on) bypass + pkg else bypass - pkg
                         Prefs.setBypass(ctx, bypass)
                         Vpn.reapply()
                     }
                 }
-                Page.LOG -> LogPage(log, ::back,
-                    onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
-                    onClear = Vpn::clearLog)
+                Page.LOG -> {
+                    val log by Vpn.log.collectAsStateWithLifecycle()
+                    LogPage(log, ::back,
+                        onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
+                        onClear = Vpn::clearLog)
+                }
             }
         }
         MessageHost(messages, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
@@ -327,19 +340,12 @@ private fun readProfile(ctx: android.content.Context, uri: Uri): Pair<Config?, S
     val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(65_537) } ?: error("unreadable")
     require(bytes.size in 1..65_536)
     val config = Config.parse(bytes.inputStream())
-    val i = config.`interface`
-    val shape = ProfileShape(
-        peers = config.peers.size,
-        allowedIps = config.peers.firstOrNull()?.allowedIps?.map { it.toString() }.orEmpty(),
-        endpointHost = config.peers.firstOrNull()?.endpoint?.orElse(null)?.host,
-        perAppRules = i.includedApplications.size + i.excludedApplications.size,
-    )
-    val problem = ProfileRules.problem(shape)
+    val problem = config.profileProblem()
     return (if (problem == null) config else null) to problem
 }
 
 /** Apps with a launcher icon, Ukrainian ones suggested first. */
-private fun launchableApps(ctx: android.content.Context): List<AppEntry> {
+private suspend fun launchableApps(ctx: android.content.Context): List<AppEntry> {
     val pm = ctx.packageManager
     val size = (36 * ctx.resources.displayMetrics.density).toInt()
     return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -347,6 +353,7 @@ private fun launchableApps(ctx: android.content.Context): List<AppEntry> {
         .distinctBy { it.packageName }
         .filter { it.packageName != ctx.packageName }
         .map { info ->
+            currentCoroutineContext().ensureActive()
             AppEntry(
                 info.packageName, pm.getApplicationLabel(info).toString(),
                 runCatching { pm.getApplicationIcon(info).toBitmap(size, size).asImageBitmap() }.getOrNull(),

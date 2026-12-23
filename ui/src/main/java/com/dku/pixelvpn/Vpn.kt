@@ -17,20 +17,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
 import java.util.Date
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The tunnel, as the rest of the app sees it: one profile, one state, live counters.
@@ -68,8 +71,8 @@ object Vpn {
     @Volatile private var upSince = 0L
     @Volatile private var stopping = false
     private var statsJob: Job? = null
-    /** Screens showing live numbers; with none the counters are read twice a minute. */
-    private val watchers = AtomicInteger()
+    private var portJob: Job? = null
+    private val sampling = Sampling()
 
     private val tunnel = object : Tunnel {
         override fun getName() = "vpn"
@@ -125,6 +128,8 @@ object Vpn {
     suspend fun replaceProfile(config: Config) = lock.withLock {
         withContext(Dispatchers.IO) {
             ProfileStore.save(app, config)
+            portJob?.cancel()
+            Prefs.setPort(app, null)
             profile = config
             note("Profile imported")
             if (_phase.value == Phase.NO_PROFILE) _phase.value = Phase.OFF
@@ -147,6 +152,11 @@ object Vpn {
             val base = profile ?: return@withContext false
             if (on) {
                 if (_phase.value == Phase.ON) return@withContext true
+                // A migrated profile may predate full-tunnel validation at import.
+                base.profileProblem()?.let {
+                    _error.value = it
+                    return@withContext false
+                }
                 endPause()
                 _phase.value = Phase.CONNECTING
                 _error.value = null
@@ -159,7 +169,6 @@ object Vpn {
                     note("Connected")
                     Notices.clearDropped(app)
                     started()
-                    scope.launch { findPort() }
                     true
                 } catch (e: Exception) {
                     _phase.value = Phase.OFF
@@ -242,41 +251,43 @@ object Vpn {
      * blocks the port. Try the fallbacks (443, then 53) and keep the one that answers.
      */
     private suspend fun findPort() {
-        val endpoint = profile?.peers?.firstOrNull()?.endpoint?.orElse(null) ?: return
-        val own = endpoint.port
+        val base = profile ?: return
+        val own = base.peers.firstOrNull()?.endpoint?.orElse(null)?.port ?: return
         var port = Prefs.port(app) ?: own
         while (_phase.value == Phase.ON) {
-            if (awaitHandshake(10_000)) {
-                if (port != (Prefs.port(app) ?: own)) Prefs.setPort(app, port.takeIf { it != own })
-                if (port != own) note("Connected through port $port")
-                return
+            val answered = awaitHandshake(10_000)
+            lock.withLock {
+                // A stop, profile replacement or new session can win the lock while we wait.
+                currentCoroutineContext().ensureActive()
+                if (_phase.value != Phase.ON || profile !== base) return
+                if (answered) {
+                    if (port != own) note("Connected through port $port")
+                    return
+                }
+                if (!networkUsable()) return
+                val next = Ports.next(own, port)
+                if (next == null) {
+                    Prefs.setPort(app, null)
+                    note("The server didn't answer on any port")
+                    _error.value = "Your server isn't answering. This network may block VPNs, or the server is down."
+                    return
+                }
+                note("No answer on port $port; trying $next")
+                if (!rebuild(base, next)) return
+                port = next
+                Prefs.setPort(app, next.takeIf { it != own })
             }
-            if (!networkUsable()) return
-            val next = Ports.next(own, port)
-            if (next == null) {
-                Prefs.setPort(app, null)
-                note("The server didn't answer on any port")
-                _error.value = "Your server isn't answering. This network may block VPNs, or the server is down."
-                return
-            }
-            note("No answer on port $port; trying $next")
-            port = next
-            Prefs.setPort(app, next.takeIf { it != own })
-            lock.withLock { profile?.let { base -> rebuild(base) } }
-            upSince = System.currentTimeMillis()
         }
     }
 
-    private suspend fun awaitHandshake(ms: Long): Boolean {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < ms) {
-            val s = runCatching { backend.getStatistics(tunnel) }.getOrNull()
-            val hs = s?.peers()?.mapNotNull { s.peer(it)?.latestHandshakeEpochMillis() }?.maxOrNull() ?: 0L
-            if (hs > 0) return true
-            kotlinx.coroutines.delay(500)
+    private suspend fun awaitHandshake(ms: Long): Boolean = withTimeoutOrNull(ms) {
+        while (true) {
+            val stats = readCounters()
+            if (stats != null && stats.peers().any { (stats.peer(it)?.latestHandshakeEpochMillis() ?: 0L) > 0 }) break
+            delay(500)
         }
-        return false
-    }
+        true
+    } ?: false
 
     /** Applies changed settings (local network, apps) to a running tunnel. */
     fun reapply() {
@@ -284,10 +295,11 @@ object Vpn {
             lock.withLock {
                 val base = profile ?: return@withLock
                 if (_phase.value != Phase.ON) return@withLock
-                rebuild(base)
-                    .onSuccess { note("Settings applied") }
-                    .onFailure { _error.value = Errors.describe(it); note("Applying settings failed: ${it.message}") }
-                Health.check()
+                if (rebuild(base)) {
+                    note("Settings applied")
+                    portJob?.cancel()
+                    portJob = scope.launch { findPort() }
+                }
             }
         }
     }
@@ -296,24 +308,40 @@ object Vpn {
      * Restarts the running tunnel with a new config. GoBackend takes it down and up again; that
      * down must not read as Android revoking the VPN.
      */
-    private fun rebuild(base: Config): Result<Unit> {
+    private fun rebuild(base: Config, port: Int? = Prefs.port(app)): Boolean {
+        Health.reset()
         stopping = true
-        return try { runCatching { backend.setState(tunnel, Tunnel.State.UP, effective(base)); Unit } } finally { stopping = false }
+        try {
+            // GoBackend restores the previous configuration if bringing the new one up fails.
+            check(backend.setState(tunnel, Tunnel.State.UP, effective(base, port)) == Tunnel.State.UP)
+            upSince = System.currentTimeMillis()
+            _error.value = null
+            return true
+        } catch (e: Exception) {
+            note("Tunnel update failed: ${e.javaClass.simpleName}")
+            if (backend.getState(tunnel) == Tunnel.State.DOWN) {
+                _phase.value = Phase.OFF
+                _error.value = Errors.describe(e)
+                stopped()
+                Notices.dropped(app, "Couldn't restore the VPN connection.")
+            } else {
+                _error.value = "Couldn't apply changes. Check your connection settings."
+            }
+            return false
+        } finally {
+            stopping = false
+            if (_phase.value == Phase.ON) Health.check()
+        }
     }
 
     /** Rebuilds the tunnel from scratch (watchdog). */
     private suspend fun restart() = lock.withLock {
-        val base = profile ?: return@withLock
+        currentCoroutineContext().ensureActive()
+        if (_phase.value != Phase.ON) return@withLock false
+        val base = profile ?: return@withLock false
         note("No answer from the server for a minute; reconnecting")
-        stopping = true
-        try {
-            runCatching { backend.setState(tunnel, Tunnel.State.DOWN, null) }
-            runCatching { backend.setState(tunnel, Tunnel.State.UP, effective(base)) }
-                .onFailure { note("Reconnect failed: ${it.message}"); Notices.dropped(app, "The connection stalled and reconnecting failed.") }
-        } finally {
-            stopping = false
-        }
         Prefs.setLastRestart(app, System.currentTimeMillis())
+        rebuild(base)
     }
 
     /** Android's Always-on VPN and "Block connections without VPN", known only while the tunnel runs. */
@@ -322,7 +350,7 @@ object Vpn {
         else runCatching { backend.isAlwaysOn to backend.isLockdownEnabled }.getOrNull()
 
     /** The profile with the app's own settings applied: local network and apps that skip the VPN. */
-    private fun effective(base: Config): Config {
+    private fun effective(base: Config, port: Int? = Prefs.port(app)): Config {
         val i = base.`interface`
         val dns = i.dnsServers.toList()
         val ib = Interface.Builder().setKeyPair(i.keyPair).addAddresses(i.addresses).addDnsServers(dns).addDnsSearchDomains(i.dnsSearchDomains)
@@ -335,7 +363,7 @@ object Vpn {
             val b = Peer.Builder().setPublicKey(p.publicKey)
             p.preSharedKey.ifPresent { b.setPreSharedKey(it) }
             // A fallback port that got through this kind of network last time.
-            p.endpoint.ifPresent { e -> b.setEndpoint(Prefs.port(app)?.let { InetEndpoint.parse("${e.host}:$it") } ?: e) }
+            p.endpoint.ifPresent { e -> b.setEndpoint(port?.let { InetEndpoint.parse("${e.host}:$it") } ?: e) }
             p.persistentKeepalive.ifPresent { b.setPersistentKeepalive(it) }
             val routes = Routes.allowed(p.allowedIps.map { it.toString() }, lan, dns.mapNotNull { it.hostAddress })
             b.addAllowedIps(routes.map(InetNetwork::parse)).build()
@@ -349,21 +377,35 @@ object Vpn {
     // ---- live counters ----------------------------------------------------------------
 
     /** A screen that shows rates: counters every second while at least one is open. */
-    fun watch() { watchers.incrementAndGet() }
-    fun unwatch() { watchers.updateAndGet { (it - 1).coerceAtLeast(0) } }
+    fun watch() = sampling.watch()
+    fun unwatch() = sampling.unwatch()
 
+    @Synchronized
     private fun started() {
+        if (_phase.value != Phase.ON) return
         statsJob?.cancel()
+        portJob?.cancel()
+        portJob = scope.launch { findPort() }
         _live.value = Live(since = upSince)
         statsJob = scope.launch { sample() }
         Health.check()
     }
 
+    @Synchronized
     private fun stopped() {
+        portJob?.cancel()
+        portJob = null
         statsJob?.cancel()
         statsJob = null
         _live.value = null
         Health.reset()
+    }
+
+    private fun readCounters() = try {
+        backend.getStatistics(tunnel)
+    } catch (e: Exception) {
+        if (_phase.value == Phase.ON) note("Could not read counters: ${e.javaClass.simpleName}")
+        null
     }
 
     private suspend fun sample() {
@@ -375,28 +417,30 @@ object Vpn {
         var unsaved = 0L
         var savedAt = System.currentTimeMillis()
         fun save(now: Long) { if (unsaved > 0) Prefs.addUsage(app, now, unsaved); unsaved = 0; savedAt = now }
-        try { while (scope.isActive && _phase.value == Phase.ON) {
-            val stats = runCatching { backend.getStatistics(tunnel) }.getOrNull()
+        try { while (currentCoroutineContext().isActive) {
+            val stats = readCounters()
+            currentCoroutineContext().ensureActive()
             if (stats != null) {
                 val now = System.currentTimeMillis()
                 val reading = Rates.Reading(stats.totalRx(), stats.totalTx(), now)
                 val (rxRate, txRate) = Rates.between(prev, reading)
                 unsaved += Rates.added(prev, reading)
-                if (now - savedAt >= if (watchers.get() > 0) 30_000L else USAGE_SAVE_MS) save(now)
+                if (now - savedAt >= if (sampling.visible) 30_000L else USAGE_SAVE_MS) save(now)
                 if (prev == null || reading.rx > prev.rx) lastRxAt = now
                 if (prev != null && reading.tx > prev.tx) lastTxAt = now
                 val handshake = stats.peers().mapNotNull { stats.peer(it)?.latestHandshakeEpochMillis() }.maxOrNull()?.takeIf { it > 0 }
                 _live.update { old ->
-                    val history = Rates.recent(old?.history.orEmpty(), now) + Rates.Sample(rxRate, txRate, now)
+                    currentCoroutineContext().ensureActive()
+                    if (old == null) return@update null
+                    val history = Rates.recent(old.history, now) + Rates.Sample(rxRate, txRate, now)
                     Live(rxRate, txRate, reading.rx, reading.tx, upSince, handshake, history)
                 }
                 prev = reading
-                if (Watchdog.shouldRestart(now, lastTxAt, lastRxAt, handshake, upSince, networkUsable(), Prefs.lastRestart(app))) {
-                    restart()
-                    prev = null
+                if (Watchdog.shouldRestart(now, lastTxAt, lastRxAt, handshake, upSince, ::networkUsable, Prefs.lastRestart(app))) {
+                    if (restart()) prev = null
                 }
             }
-            delay(if (watchers.get() > 0) 1_000 else 30_000)
+            sampling.awaitNext()
         } } finally { save(System.currentTimeMillis()) }
     }
 
@@ -411,6 +455,30 @@ object Vpn {
             !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
     }
+}
+
+/** Wake a background sampler as soon as a screen needs live counters. */
+internal class Sampling {
+    private val watchers = MutableStateFlow(0)
+    val visible get() = watchers.value > 0
+
+    fun watch() = watchers.update { it + 1 }
+    fun unwatch() = watchers.update { it - 1 }
+
+    suspend fun awaitNext() {
+        if (visible) delay(1_000)
+        else withTimeoutOrNull(30_000) { watchers.first { it > 0 } }
+    }
+}
+
+internal fun Config.profileProblem(): String? {
+    val peer = peers.firstOrNull()
+    return ProfileRules.problem(ProfileShape(
+        peers = peers.size,
+        allowedIps = peer?.allowedIps?.map { it.toString() }.orEmpty(),
+        endpointHost = peer?.endpoint?.orElse(null)?.host,
+        perAppRules = `interface`.includedApplications.size + `interface`.excludedApplications.size,
+    ))
 }
 
 /** Plain-language reasons for a failed connect. */
