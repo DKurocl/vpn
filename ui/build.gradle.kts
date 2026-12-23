@@ -22,8 +22,11 @@ android {
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.plus(100) ?: 4
         versionName = "1.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The Pixel (arm64) and the CI emulator (x86_64); WireGuard ships a native library per ABI.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // Keep the CI emulator ABI unless explicitly building for a physical Pixel.
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (providers.gradleProperty("pixelOnly").orNull != "true") abiFilters += "x86_64"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

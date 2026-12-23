@@ -41,6 +41,10 @@ lint, JVM renders against goldens (`-Pscreenshots=true`, `-PrecordGoldens=true` 
 start on an emulator; with the owner key in the secrets (`HUSH_KEYSTORE_B64`, `HUSH_KEYSTORE_PASSWORD`,
 `HUSH_KEY_ALIAS`, `HUSH_KEY_PASSWORD`) every `main` build is a signed GitHub release for Obtainium.
 
+For an ARM64-only Pixel APK, run `./gradlew :ui:assembleRelease -PpixelOnly=true`.
+The default build also includes x86_64 for the CI emulator. Both commands write to
+`ui/build/outputs/apk/release/` and require the owner signing key for updates.
+
 ## UI checks
 
 Use `./gradlew lint test assembleDebug :ui:lintRelease` and
