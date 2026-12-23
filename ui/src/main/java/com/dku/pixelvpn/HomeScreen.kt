@@ -209,18 +209,10 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
     Kind.CONNECTING -> "Reaching your WireGuard server"
     Kind.DISCONNECTING -> "Closing the tunnel"
     Kind.CHECKING -> "Verifying your public IP and DNS"
-    Kind.PROTECTED -> s.routeSummary()
+    Kind.PROTECTED -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ").ifEmpty { "Server IP verified" }
     Kind.PROBLEM -> if (s.check.portal) "Pause for 5 minutes to open the sign-in page. VPN resumes automatically."
         else s.check.message ?: "Your route could not be verified."
     Kind.PAUSED -> "Resumes at ${localTime(s.pauseUntil)}"
-}
-
-@Composable
-internal fun HomeState.routeSummary(): String {
-    val network = listOfNotNull(check.transport, check.latencyMs?.let { "$it\u00a0ms" })
-        .joinToString(" · ").ifEmpty { null }
-    val separator = if (LocalDensity.current.fontScale > 1.3f) "\n" else " · "
-    return listOfNotNull(check.place, network).joinToString(separator).ifEmpty { "Server IP verified" }
 }
 
 @Composable

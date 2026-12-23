@@ -48,37 +48,38 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
     val c = s.check
     val active = s.kind.on
     val checking = s.kind == Status.Kind.CHECKING
-    PageScaffold(if (active) "Connection" else "Data usage", onBack, actions = {
-        if (active && !checking) HeaderAction(Glyph.REFRESH, "Check again", onCheck)
-    }) {
+    PageScaffold(if (active) "Connection" else "Data usage", onBack,
+        onRefresh = onCheck, busy = checking, refreshEnabled = active && !checking, actions = {
+            if (active && !checking) HeaderAction(Glyph.REFRESH, "Check again", onCheck)
+        }) {
         if (active) {
             val tone = s.tone()
+            val separator = if (LocalDensity.current.fontScale > 1.3f) "\n" else " · "
+            val exit = listOfNotNull(c.place, c.exitIp).joinToString(separator)
             HeroCard(container = tone.paper) {
                 Text(Status.headline(s.kind),
                     style = MaterialTheme.typography.headlineSmallEmphasized, color = tone.ink)
                 Text(when {
                     checking -> "Verifying your public IP and DNS"
                     c.message != null -> c.message
-                    s.kind == Status.Kind.PROTECTED -> s.routeSummary()
+                    s.kind == Status.Kind.PROTECTED -> exit.ifEmpty { "Server IP verified" }
                     else -> "Could not verify this route."
                 }, color = tone.ink)
                 if (!checking && c.at > 0) Text("Checked at ${localTime(c.at)}",
                     style = MaterialTheme.typography.bodyMedium, color = tone.ink)
             }
-            val pending = if (checking) "Checking…" else "Unavailable"
-            fun reading(value: String?) = if (checking) pending else value ?: pending
+            s.live?.let { TrafficCard(it, s.now) }
+            fun reading(value: String?, pending: Boolean = false) =
+                if (checking || pending) "Checking…" else value ?: "Unavailable"
             FamilyGroup("Route", buildList {
-                add { FamilyRow(it, "Public IP", reading(c.exitIp)) }
-                add { FamilyRow(it, "Location", reading(c.place)) }
                 add { FamilyRow(it, "DNS", reading(c.dns?.let { ok -> if (ok) "Responding through VPN" else "No response" })) }
-                add { FamilyRow(it, "IPv6", reading(c.ipv6)) }
-                add { FamilyRow(it, "Latency", reading(c.latencyMs?.let { ms -> "$ms ms" })) }
+                add { FamilyRow(it, "IPv6", reading(c.ipv6, c.diagnosticsPending)) }
+                add { FamilyRow(it, "Latency to Cloudflare", reading(c.latencyMs?.let { ms -> "$ms ms" }, c.diagnosticsPending)) }
                 s.port?.let { port -> add { FamilyRow(it, "Fallback port", "UDP $port") } }
             })
             s.live?.let { live ->
-                TrafficCard(live, s.now)
                 FamilyGroup("This session", listOf(
-                    { FamilyRow(it, "Network", c.transport ?: "Unknown") },
+                    { FamilyRow(it, "Network", reading(c.transport)) },
                     { FamilyRow(it, "Downloaded", Format.bytes(live.rx)) },
                     { FamilyRow(it, "Uploaded", Format.bytes(live.tx)) },
                     { FamilyRow(it, "Last handshake", live.handshakeAt?.let { at -> Format.ago(s.now - at) } ?: "Not yet") },

@@ -52,7 +52,7 @@ abstract class GalleryFixture {
     }
 
     protected val protectedCheck = Health.Check(
-        Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Frankfurt, Germany", "Frankfurt", true, "Blocked", 31, at = NOW,
+        Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Reachable via VPN", 31, at = NOW,
     )
     protected val live = Vpn.Live(
         rxRate = 2_400_000, txRate = 180_000, rx = 812_000_000, tx = 44_000_000, since = NOW - 5_420_000, handshakeAt = NOW - 41_000,
@@ -139,7 +139,7 @@ class ScreenshotTest : GalleryFixture() {
         )
     }
     @Test fun log() = shoot("page-log") {
-        LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Frankfurt, Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
+        LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
     }
 
     @Test fun widgets() = renderWidgets()

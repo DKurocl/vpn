@@ -22,7 +22,7 @@ class AccessibilityUiTest {
     }
 
     private val now = System.currentTimeMillis()
-    private val ok = Health.Check(Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Frankfurt, Germany", "Frankfurt", true, "Blocked", 31, at = now)
+    private val ok = Health.Check(Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Reachable via VPN", 31, at = now)
     private val live = Vpn.Live(2_400_000, 180_000, 812_000_000, 44_000_000, now - 600_000, now - 30_000, List(60) { Rates.Sample(1_000_000L, 90_000L, now - (59 - it) * 1000L) })
     private val days = List(30) { (it * 1_300_000_000L) % 9_000_000_000L }
 

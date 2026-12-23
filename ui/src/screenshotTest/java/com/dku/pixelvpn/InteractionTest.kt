@@ -263,6 +263,20 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { assertEquals(setOf(app.pkg), excluded) }
     }
 
+    @Test fun optionalDiagnosticsDoNotDelayTheResultOrFlashUnavailable() {
+        var route by mutableStateOf(protectedCheck.copy(ipv6 = null, latencyMs = null, diagnosticsPending = true))
+        compose.setContent {
+            FamilyTheme { DetailsPage(HomeState(Status.Kind.PROTECTED, route), {}, {}) }
+        }
+        compose.onNodeWithText("Protected").assertExists()
+        compose.onAllNodesWithText("Checking…").assertCountEquals(2)
+        compose.onNodeWithText("Unavailable").assertDoesNotExist()
+        compose.runOnIdle { route = protectedCheck }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("31 ms").assertExists()
+        compose.onNodeWithText("Checking…").assertDoesNotExist()
+    }
+
     @Test fun offHidesChecksAndSessionData() {
         compose.setContent {
             FamilyTheme { DetailsPage(HomeState(Status.Kind.OFF, protectedCheck, live, days = days), {}, {}) }

@@ -29,7 +29,7 @@ object ProfileRules {
         !isIpv4(p.endpointHost) -> "Use the server's IPv4 address as Endpoint, not a name."
         "0.0.0.0/0" !in p.allowedIps -> "The profile must send all IPv4 traffic to the server (AllowedIPs 0.0.0.0/0)."
         p.allowedIps.none { ':' in it && it.endsWith("/0") } -> "The profile must also take IPv6 (AllowedIPs ::/0), so nothing leaks."
-        p.perAppRules > 0 -> "Remove the per-app lines from the profile; choose apps in VPN settings instead."
+        p.perAppRules > 0 -> "Remove the per-app lines from the profile; use App exclusions instead."
         else -> null
     }
 }
@@ -162,31 +162,11 @@ object Format {
     }
 }
 
-/** Countries a Cloudflare trace reports (loc=), the ones this server can plausibly be in. */
-object Places {
-    private val names = mapOf(
-        "DE" to "Germany", "NL" to "Netherlands", "FR" to "France", "GB" to "United Kingdom", "PL" to "Poland",
-        "UA" to "Ukraine", "US" to "United States", "CH" to "Switzerland", "SE" to "Sweden", "FI" to "Finland",
-        "AT" to "Austria", "IT" to "Italy", "ES" to "Spain", "JP" to "Japan", "SG" to "Singapore", "CA" to "Canada",
-    )
-    /** Cloudflare's airport codes for the data centre that answered (colo=). */
-    private val cities = mapOf(
-        "FRA" to "Frankfurt", "AMS" to "Amsterdam", "CDG" to "Paris", "LHR" to "London", "WAW" to "Warsaw",
-        "KBP" to "Kyiv", "MUC" to "Munich", "DUS" to "Düsseldorf", "HAM" to "Hamburg", "BER" to "Berlin",
-        "ZRH" to "Zurich", "VIE" to "Vienna", "ARN" to "Stockholm", "HEL" to "Helsinki", "MAD" to "Madrid",
-        "MXP" to "Milan", "NRT" to "Tokyo", "SIN" to "Singapore", "IAD" to "Ashburn", "YYZ" to "Toronto",
-    )
-
-    fun describe(country: String?, colo: String?): String? {
-        val city = colo?.let { cities[it.uppercase()] }
-        val land = country?.let { names[it.uppercase()] ?: it.uppercase() }
-        return when {
-            city != null && land != null -> "$city, $land"
-            else -> land ?: city
-        }
-    }
-
-    fun city(colo: String?) = colo?.let { cities[it.uppercase()] }
+/** Cloudflare's loc belongs to the observed IP. Its colo identifies a Cloudflare data center. */
+internal fun exitCountry(code: String?): String? {
+    val region = code?.uppercase(Locale.ROOT) ?: return null
+    if (region !in Locale.getISOCountries()) return null
+    return Locale.Builder().setRegion(region).build().getDisplayCountry(Locale.ENGLISH)
 }
 
 /** Apps likely to want a Ukrainian IP: well-known ones, and Ukrainian package names. */

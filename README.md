@@ -12,7 +12,7 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
   rules open from Home. The ring and route appear on launch and return from the background.
   Battery Saver and the system animation setting can disable this motion.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
-  through the server: exit IP (Cloudflare trace, ipify fallback), city, DNS, IPv6 and latency.
+  through the server: exit IP (Cloudflare trace, ipify fallback), IP country when available, DNS, IPv6 and latency to Cloudflare.
 - **Live numbers.** Download and upload speed, time connected, this session and this month
   on this phone, a timestamped one-minute traffic graph and 30 days of usage.
 - **Apps that skip the VPN.** For banks and services that refuse a foreign IP; Ukrainian apps are
@@ -26,7 +26,7 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 - **Heads-up.** A notification when the VPN goes off without being asked to, with Reconnect.
 - **Watchdog.** If packets go out for a minute with no answer and an old handshake on a working
   network, the tunnel is rebuilt (at most every ten minutes).
-- **Everywhere.** Quick Settings tile ("Frankfurt · 31 ms"), a widget (switch, status, and a dashboard
+- **Everywhere.** Quick Settings tile with the current protection state, a widget (switch, status, and a dashboard
   in the lock-screen hub), launcher
   shortcuts, Gemini ("turn on my VPN", "am I protected?" via App Functions), Always-on VPN.
 - **Safe profile.** The WireGuard profile is encrypted with an Android Keystore key, kept out of

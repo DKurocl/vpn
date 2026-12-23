@@ -63,7 +63,7 @@ class VpnStatus(
     val on: Boolean,
     /** True when traffic was verified to leave through the user's server. */
     val protected: Boolean,
-    /** Where traffic leaves, such as "Frankfurt, Germany", or empty when unknown. */
+    /** Country of the public IPv4 address, or empty when unknown. */
     val location: String,
     /** The public IP websites see, or empty when unknown. */
     val exitIp: String,

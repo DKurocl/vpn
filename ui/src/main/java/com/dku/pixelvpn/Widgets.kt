@@ -76,7 +76,7 @@ object Widgets {
 
     /** The picker must never include the owner's real connection or private usage history. */
     internal val sample = HomeState(Status.Kind.PROTECTED,
-        Health.Check(Health.State.PROTECTED, transport = "Wi-Fi", city = "Frankfurt", latencyMs = 31),
+        Health.Check(Health.State.PROTECTED, transport = "Wi-Fi", place = "Germany", latencyMs = 31),
         monthBytes = 2_400_000_000)
 
     fun publishPreview(ctx: Context) {
@@ -133,17 +133,16 @@ object Widgets {
         }
         setTextViewText(R.id.w_title, if (compact && k != Status.Kind.PROTECTED) Status.short(k) else Status.headline(k))
         val month = Format.bytes(state.monthBytes)
-        val where = listOfNotNull(check.place ?: check.city, check.latencyMs?.let { "$it ms" }).joinToString(" · ")
         if (layout == R.layout.widget_wide) {
             setTextViewText(R.id.w_subtitle, when {
-                compact && k == Status.Kind.PROTECTED -> check.city ?: check.transport ?: month
+                compact && k == Status.Kind.PROTECTED -> check.transport ?: check.place ?: month
                 compact && k == Status.Kind.PAUSED -> DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
                 compact && k == Status.Kind.SETUP -> "Import"
                 k == Status.Kind.CONNECTING -> "Tap to cancel"
                 k == Status.Kind.DISCONNECTING -> "Please wait"
                 k == Status.Kind.OFF && state.offByRule -> "Trusted Wi-Fi"
                 compact && k != Status.Kind.PROBLEM -> month
-                k == Status.Kind.PROTECTED -> listOfNotNull(check.city, "$month this month").joinToString(" · ")
+                k == Status.Kind.PROTECTED -> check.place ?: check.transport ?: "$month this month"
                 k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
                 k == Status.Kind.SETUP -> "Open to import your profile"
                 k == Status.Kind.PAUSED -> pausedUntil()
@@ -160,7 +159,7 @@ object Widgets {
             k == Status.Kind.CHECKING -> "Verifying the route"
             k == Status.Kind.CONNECTING -> "Reaching your server"
             k == Status.Kind.DISCONNECTING -> "Closing the tunnel"
-            k == Status.Kind.PROTECTED -> where.ifEmpty { "Through your server" }
+            k == Status.Kind.PROTECTED -> check.place ?: "Through your server"
             k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
             k == Status.Kind.SETUP -> "Open to import your profile"
             k == Status.Kind.PAUSED -> "Tap to resume now"

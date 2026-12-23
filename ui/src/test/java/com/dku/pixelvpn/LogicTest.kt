@@ -117,7 +117,7 @@ class LogicTest {
         }
         assertEquals(1, requests)
         assertEquals(Health.State.PROTECTED, result.state)
-        assertEquals("Frankfurt, Germany", result.place)
+        assertEquals("Germany", result.place)
         assertNull(result.latencyMs)
     }
 
@@ -132,8 +132,9 @@ class LogicTest {
     @Test fun fallbackRequiresAValidIpv4AndSkipsCancelledChecks() = runBlocking {
         for (response in listOf("192.0.2.1", "error", null)) {
             val result = Health.verifyExit("192.0.2.1", null) { url ->
-                if ("ipify" in url) response else "ip=2001:db8::1"
+                if ("ipify" in url) response else "ip=2001:db8::1\nloc=DE\ncolo=FRA"
             }
+            assertNull(result.place)
             assertEquals(if (response == "192.0.2.1") Health.State.PROTECTED else Health.State.PROBLEM, result.state)
         }
         var requests = 0
@@ -168,10 +169,11 @@ class LogicTest {
         assertEquals("3 min ago", Format.ago(200_000))
     }
 
-    @Test fun placesFromCloudflare() {
-        assertEquals("Frankfurt, Germany", Places.describe("DE", "FRA"))
-        assertEquals("Germany", Places.describe("DE", "XYZ"))
-        assertNull(Places.describe(null, null))
+    @Test fun exitCountryIgnoresTheCloudflareDataCenter() = runBlocking {
+        val result = Health.verifyExit("192.0.2.1", null) { "ip=192.0.2.1\nloc=PT\ncolo=FRA" }
+        assertEquals("Portugal", result.place)
+        assertNull(exitCountry("XX"))
+        assertNull(exitCountry(null))
     }
 
     @Test fun ukrainianAppsAreSuggested() {

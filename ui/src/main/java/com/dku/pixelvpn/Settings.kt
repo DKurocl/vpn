@@ -34,8 +34,8 @@ data class SettingsState(
 
 internal fun exclusions(count: Int) = when (count) {
     0 -> "No apps excluded"
-    1 -> "1 app bypasses VPN"
-    else -> "$count apps bypass VPN"
+    1 -> "1 saved exclusion"
+    else -> "$count saved exclusions"
 }
 
 internal fun networkSummary(count: Int, auto: Boolean, lan: Boolean) = listOfNotNull(

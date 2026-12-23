@@ -26,7 +26,7 @@ import java.net.URI
 import java.net.UnknownHostException
 
 /**
- * Proof that traffic really leaves through the server: the exit IP and city (Cloudflare's trace,
+ * Proof that traffic really leaves through the server: the exit IP and country (Cloudflare's trace,
  * ipify as a fallback), DNS through the tunnel, what happens to IPv6, and the round trip to
  * the internet. Runs when the tunnel comes
  * up, when Android switches networks under it, and on request.
@@ -40,7 +40,6 @@ object Health {
         val transport: String? = null,
         val exitIp: String? = null,
         val place: String? = null,
-        val city: String? = null,
         val dns: Boolean? = null,
         /** A failed HTTPS probe cannot distinguish a blocked route from an unavailable endpoint. */
         val ipv6: String? = null,
@@ -49,6 +48,7 @@ object Health {
         /** This Wi-Fi wants a sign-in page first (hotels, stations): pausing lets Android show it. */
         val portal: Boolean = false,
         val at: Long = 0,
+        val diagnosticsPending: Boolean = false,
     )
 
     private lateinit var app: Context
@@ -123,7 +123,8 @@ object Health {
                 Vpn.note("Route check failed: ${e.javaClass.simpleName}")
                 Check(State.PROBLEM, transport, message = "Couldn't run the check. Try again.")
             }.copy(at = System.currentTimeMillis())
-            if (!publish(network, result)) return@launch
+            val probe = network != null && result.dns == true
+            if (!publish(network, result.copy(diagnosticsPending = probe))) return@launch
             Vpn.note(
                 when (result.state) {
                     State.PROTECTED -> "Check: protected via ${result.exitIp} (${result.place ?: "unknown place"})"
@@ -131,7 +132,7 @@ object Health {
                 },
             )
             // Neither of these optional probes determines whether the exit IP matches.
-            if (network != null && result.dns == true) {
+            if (probe) {
                 try {
                     val details = coroutineScope {
                         val ipv6 = async {
@@ -145,6 +146,7 @@ object Health {
                     throw e
                 } catch (e: RuntimeException) {
                     Vpn.note("Diagnostics unavailable: ${e.javaClass.simpleName}")
+                    publish(network, result)
                 }
             }
         }
@@ -195,19 +197,20 @@ object Health {
         val trace = request("https://one.one.one.one/cdn-cgi/trace")?.lineSequence()
             ?.mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1].trim() } }?.toMap().orEmpty()
         // A second service must never override evidence of a different IPv4 exit.
-        val ip = trace["ip"]?.takeIf(ProfileRules::isIpv4) ?: run {
+        val observed = trace["ip"]?.takeIf(ProfileRules::isIpv4)
+        val ip = observed ?: run {
             currentCoroutineContext().ensureActive()
             request("https://api.ipify.org")?.trim()?.takeIf(ProfileRules::isIpv4)
         }
-        val place = Places.describe(trace["loc"], trace["colo"])
+        val place = if (observed != null) exitCountry(trace["loc"]) else null
         val ok = ip != null && ip == expected
         return Check(
             state = if (ok) State.PROTECTED else State.PROBLEM,
-            transport = transport, exitIp = ip, place = place, city = Places.city(trace["colo"]), dns = true,
+            transport = transport, exitIp = ip, place = place, dns = true,
             message = when {
                 ok -> null
                 ip == null -> "The IP check didn't answer."
-                else -> "Traffic leaves through $ip, not your server."
+                else -> "The public IP ($ip) differs from your server address."
             },
         )
     }
@@ -296,7 +299,7 @@ object Status {
         Kind.CONNECTING -> "Connecting"
         Kind.CHECKING -> "Checking"
         Kind.PROTECTED -> "Protected"
-        Kind.PROBLEM -> "Check"
+        Kind.PROBLEM -> "Not verified"
         Kind.DISCONNECTING -> "Stopping"
         Kind.PAUSED -> "Paused"
     }
