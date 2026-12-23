@@ -16,14 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -37,7 +37,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.Morph
 import com.dku.pixelvpn.Status.Kind
 import ua.olex.family.*
 import kotlin.math.roundToInt
@@ -48,13 +47,6 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
     val context = LocalContext.current
     val action = if (retry) "Try again" else Status.action(kind)
     val verified = kind == Kind.PROTECTED
-    val target = when (kind) {
-        Kind.PROTECTED -> MaterialShapes.Cookie12Sided
-        Kind.PROBLEM -> MaterialShapes.Cookie4Sided
-        Kind.CONNECTING, Kind.DISCONNECTING, Kind.CHECKING -> MaterialShapes.Cookie9Sided
-        Kind.PAUSED -> MaterialShapes.Cookie6Sided
-        else -> MaterialShapes.Circle
-    }
     val still = decorationOff
     val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind == Kind.DISCONNECTING
     val glyph = when (kind) {
@@ -66,35 +58,12 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
         Kind.OFF -> if (retry) Glyph.REFRESH else Glyph.POWER_SETTINGS_NEW
     }
     val motion = MaterialTheme.motionScheme
-    val spatial = motion.defaultSpatialSpec<Float>()
     val fastSpatial = motion.fastSpatialSpec<Float>()
     val iconScale = if (still) null else animateFloatAsState(if (busy) .5f else 1f, fastSpatial, label = "Shield size")
-    var from by remember { mutableStateOf(target) }
-    var to by remember { mutableStateOf(target) }
-    val morph = remember(from, to) { Morph(from, to) }
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(target, still) {
-        if (still) {
-            from = target
-            to = target
-            progress.snapTo(1f)
-        } else if (target == to || target == from) {
-            // Cancellation or a quick retry can reverse the current morph in place.
-            progress.animateTo(if (target == to) 1f else 0f, spatial)
-        } else {
-            // Only hand off at a shared contour. The label and action change immediately.
-            val end = if (progress.value < .5f) 0f else 1f
-            if (progress.value != end) progress.animateTo(end, fastSpatial)
-            from = if (end == 1f) to else from
-            to = target
-            progress.snapTo(0f)
-            progress.animateTo(1f, spatial)
-        }
-    }
-    // The first half reaches the shield. Never animate stale verification back out.
+    // The phone reaches the ring, the ring closes, then the verified exit lights up.
     val destination = when (kind) {
         Kind.CONNECTING -> .32f
-        Kind.CHECKING -> .5f
+        Kind.CHECKING -> .64f
         Kind.PROTECTED -> 1f
         else -> 0f
     }
@@ -105,76 +74,93 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
         else travel.animateTo(destination, effects)
     }
     val reachedCloud by remember { derivedStateOf { travel.value >= .99f } }
-    // The check and the colour move with the outgoing leg, including after a fast handshake.
-    val reveal = if (verified && !still) ((travel.value - .5f) * 3f).coerceIn(0f, 1f) else 1f
-    val color = if (reveal == 1f) tone.accent else lerp(MaterialTheme.colorScheme.primary, tone.accent, reveal)
-    val ink = if (reveal == 1f) tone.onAccent else lerp(MaterialTheme.colorScheme.onPrimary, tone.onAccent, reveal)
+    val cs = MaterialTheme.colorScheme
+    val reveal = if (verified && !still) ((travel.value - .64f) / .36f).coerceIn(0f, 1f) else 1f
+    val alert = kind == Kind.PROBLEM || retry
+    val color = when {
+        alert -> tone.paper
+        kind == Kind.PAUSED -> cs.secondaryContainer
+        verified -> cs.primaryContainer
+        else -> cs.primary
+    }
+    val ink = when {
+        alert -> tone.ink
+        kind == Kind.PAUSED -> cs.onSecondaryContainer
+        verified -> cs.onPrimaryContainer
+        else -> cs.onPrimary
+    }
+    val signal = when {
+        verified -> lerp(cs.primary, tone.accent, reveal)
+        kind == Kind.PAUSED -> cs.onSurfaceVariant
+        else -> tone.accent
+    }
     val enabled = kind != Kind.DISCONNECTING
     var pressed by remember { mutableStateOf(false) }
     val scale by pressScale(pressed && enabled, .93f)
-    val labelStyle = MaterialTheme.typography.titleMediumEmphasized
+    val styles = MaterialTheme.typography
     val measurer = rememberTextMeasurer()
-    // Keep the glyph in the same place as the action changes, even with enlarged text.
-    val label = measurer.measure(action, labelStyle, softWrap = false).size
-    val labelWidth = maxOf(label.width, measurer.measure("Disconnect", labelStyle, softWrap = false).size.width)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val circle = (maxWidth - 104.dp).coerceIn(120.dp, 216.dp)
-        val inside = labelWidth <= with(LocalDensity.current) { (circle - 20.dp).toPx() * .69f }
+        val density = LocalDensity.current
+        val large = density.fontScale > 1.3f
+        val margin = if (large) 13.dp else 20.dp
+        val available = with(density) { (circle - margin * 2).toPx() * .78f }
+        // Size for the longest in-session action so the label never shifts when the VPN connects.
+        val fit = remember(measurer, styles, available, action) {
+            listOf(styles.titleMediumEmphasized, styles.labelLarge, styles.labelMedium).firstOrNull { style ->
+                maxOf(measurer.measure(action, style, softWrap = false).size.width,
+                    measurer.measure("Disconnect", style, softWrap = false).size.width) <= available
+            }
+        }
+        val labelStyle = fit ?: styles.titleMediumEmphasized
+        val inside = fit != null
         val hasRoute = maxWidth >= 256.dp
         val terminal = 40.dp
         val inset = 8.dp
         Box(Modifier.fillMaxWidth().height(circle).drawWithCache {
-            val radius = size.height / 2f
             val middle = size.width / 2f
-            val hubY = radius - if (inside) label.height / 2f else 0f
-            val stop = 42.dp.toPx()
+            val radius = size.height / 2f - 7.dp.toPx()
             val edge = inset.toPx() + terminal.toPx() / 2
-            val gap = (inset + terminal + 4.dp).toPx()
-            // Tangents at both ends keep the route level beside the icons.
-            val bend = (middle - stop - gap) * .48f
+            val gap = inset.toPx() + terminal.toPx() + 5.dp.toPx()
+            val startX = middle - radius * .8660254f
+            val startY = size.center.y + radius / 2f
+            val bend = (startX - gap) * .5f
             val left = RouteLeg(Path().apply {
                 moveTo(gap, size.height - edge)
-                cubicTo(gap + bend, size.height - edge, middle - stop - bend, hubY, middle - stop, hubY)
+                cubicTo(gap + bend, size.height - edge, startX - bend, startY, startX, startY)
             }, this)
             val right = RouteLeg(Path().apply {
-                moveTo(middle + stop, hubY)
-                cubicTo(middle + stop + bend, hubY, size.width - gap - bend, edge, size.width - gap, edge)
+                moveTo(size.width - startX, size.height - startY)
+                cubicTo(size.width - startX + bend, size.height - startY, size.width - gap - bend, edge, size.width - gap, edge)
             }, this)
-            val shape = Path()
-            val matrix = Matrix()
+            val ring = Rect(size.center, radius)
+            val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
             onDrawBehind {
                 val position = if (still) destination else travel.value.coerceIn(0f, destination)
-                val diameter = (size.height - 20.dp.toPx()) * scale
-                morph.toPath(progress.value.coerceIn(0f, 1f), shape)
-                matrix.reset()
-                matrix.translate(center.x - diameter / 2, center.y - diameter / 2)
-                matrix.scale(diameter, diameter)
-                shape.transform(matrix)
+                val fill = ((position - .32f) / .42f).coerceIn(0f, 1f)
                 if (hasRoute) {
-                    left.draw(this, color, position * 2f)
-                    right.draw(this, color, position * 2f - 1f)
+                    left.draw(this, signal, position / .32f)
+                    right.draw(this, signal, (position - .74f) / .26f)
                 }
-                drawPath(shape, color)
-                if (hasRoute) clipPath(shape) {
-                    val line = ink.copy(alpha = .64f)
-                    left.draw(this, line, position * 2f)
-                    right.draw(this, line, position * 2f - 1f)
+                drawCircle(cs.surfaceContainerHighest, radius, style = stroke)
+                if (fill > 0f) {
+                    drawArc(signal, 150f, 180f * fill, false, ring.topLeft, ring.size, style = stroke)
+                    drawArc(signal, 150f, -180f * fill, false, ring.topLeft, ring.size, style = stroke)
                 }
+                drawCircle(color, (size.height / 2f - margin.toPx()) * scale)
             }
         }) {
             if (hasRoute) {
                 val disc = Modifier.padding(inset).size(terminal)
                 val connected = verified && (still || reachedCloud)
-                val tint = color.copy(alpha = .12f)
-                Box(disc.align(AbsoluteAlignment.BottomLeft).background(if (verified) color else tint, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Symbol(Glyph.SMARTPHONE, size = 24.dp, color = if (verified) ink else color)
+                val phone = (busy && kind != Kind.DISCONNECTING) || verified
+                Box(disc.align(AbsoluteAlignment.BottomLeft).background(
+                    if (phone) tone.paper else cs.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
+                    Symbol(Glyph.SMARTPHONE, size = 22.dp, color = if (phone) tone.ink else cs.onSurfaceVariant)
                 }
-                Box(disc.align(AbsoluteAlignment.TopRight).background(if (connected) color else tint, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    key(verified) {
-                        Symbol(Glyph.CLOUD, size = 24.dp, color = if (connected) ink else color, filled = connected)
-                    }
+                Box(disc.align(AbsoluteAlignment.TopRight).background(
+                    if (connected) tone.paper else cs.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
+                    Symbol(Glyph.CLOUD, size = 22.dp, color = if (connected) tone.ink else cs.onSurfaceVariant, filled = connected)
                 }
             }
         }
@@ -192,10 +178,10 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
             Box(Modifier.size(circle).graphicsLayer { scaleX = scale; scaleY = scale },
                 contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(if (large) 54.dp else 64.dp), contentAlignment = Alignment.Center) {
                         key(glyph) {
                             Symbol(glyph, Modifier.graphicsLayer { scaleX = iconScale?.value ?: 1f; scaleY = scaleX },
-                                size = 72.dp, color = ink, filled = verified)
+                                size = 60.dp, color = ink, filled = verified)
                         }
                         if (iconScale != null && busy) {
                             // Reveal the ring only once the shrinking shield fits inside it.
@@ -205,13 +191,15 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
                                 strokeWidth = 3.dp, trackColor = ink.copy(alpha = .16f))
                         }
                         if (verified) Symbol(Glyph.CHECK, Modifier.drawWithContent {
-                            clipRect(right = size.width * reveal) { this@drawWithContent.drawContent() }
-                        }, size = 38.dp, color = color, bold = true)
+                            // Let the shield grow and fill before drawing the check inside it.
+                            val check = ((reveal - .6f) / .4f).coerceIn(0f, 1f)
+                            clipRect(right = size.width * check) { this@drawWithContent.drawContent() }
+                        }, size = 32.dp, color = color, bold = true)
                     }
                     if (inside) Text(action, color = ink, style = labelStyle)
                 }
             }
-            if (!inside) Text(action, color = tone.accent, style = labelStyle, textAlign = TextAlign.Center)
+            if (!inside) Text(action, color = cs.primary, style = labelStyle, textAlign = TextAlign.Center)
         }
     }
 }
@@ -226,7 +214,7 @@ private class RouteLeg(path: Path, density: Density) {
 
     fun draw(scope: DrawScope, color: Color, fraction: Float) = with(scope) {
         val fill = fraction.coerceIn(0f, 1f)
-        val dot = color.copy(alpha = color.alpha * .65f)
+        val dot = color.copy(alpha = color.alpha * .48f)
         val first = if (fill == 0f) 0 else (fill * intervals).toInt() + 1
         for (i in first..intervals) drawCircle(dot, stroke.width * .64f, dots[i])
         if (fill > 0f) {

@@ -3,14 +3,19 @@
 package com.dku.pixelvpn
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
@@ -66,10 +71,11 @@ fun HomeScreen(
             s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
             else -> Status.headline(s.kind)
         }
-        // Resize the block as one unit. Old route and traffic data disappear immediately.
-        Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val center = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 24.dp)
+        val extra = if (LocalDensity.current.fontScale > 1.3f) 0.dp
+            else ((LocalWindowInfo.current.containerDpSize.height - 720.dp) / 5).coerceIn(0.dp, 48.dp)
+        Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp + extra, bottom = 16.dp + extra / 2),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 RouteButton(s.kind, tone, headline, retry = failure != null) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
@@ -77,25 +83,23 @@ fun HomeScreen(
                         else -> onUseVpn(!s.kind.switchOn)
                     }
                 }
-                Text(
-                    headline,
-                    center.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.headlineMediumEmphasized,
-                )
-                if (s.kind == Kind.PAUSED) {
-                    RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
-                        MaterialTheme.typography.displaySmallEmphasized, center, color = tone.accent, tabular = true)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                    val style = MaterialTheme.typography.headlineMediumEmphasized
+                    Text(headline, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, style = style)
+                    if (s.kind == Kind.PAUSED) {
+                        RollingNumber(Format.duration((s.pauseUntil - s.now).coerceAtLeast(0) + 999),
+                            style, color = tone.accent, tabular = true)
+                    }
                 }
-                Text(failure ?: subtitle(s), center, style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(failure ?: subtitle(s), Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center)
                 when {
-                    failure != null -> FamilyButton("Dismiss", onDismissError, center, ButtonKind.TEXT)
-                    s.kind == Kind.PAUSED -> FamilyButton("Turn off VPN", { onUseVpn(false) }, center, ButtonKind.TEXT)
+                    failure != null -> FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
                     s.kind == Kind.PROBLEM && s.check.portal ->
-                        FamilyButton("Pause to sign in", { onPause(5) }, center, ButtonKind.PRIMARY, Glyph.PAUSE)
-                    s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, center, ButtonKind.PRIMARY, Glyph.REFRESH)
-                    active -> PauseButton(onPause, center)
+                        FamilyButton("Pause to sign in", { onPause(5) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
+                    s.kind == Kind.PROBLEM -> FamilyButton("Check again", onCheck, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
                 }
             }
             if (active && s.error != null) {
@@ -104,25 +108,95 @@ fun HomeScreen(
                     FamilyButton("Dismiss", onDismissError)
                 }
             }
-            if (active && s.live != null) TrafficCard(s.live, s.now, compact = true)
+            if (s.kind == Kind.SETUP) ProfileHelp()
+            else ConnectionSummary(s, onDetails, onPause) { onUseVpn(false) }
         }
-        if (s.kind == Kind.SETUP) {
-            FamilyGroup("Before you connect", listOf(
-                { FamilyRow(it, "One server", "Use its IPv4 address as the WireGuard endpoint.") },
-                { FamilyRow(it, "Full tunnel", "Include 0.0.0.0/0 and ::/0 in AllowedIPs.") },
-                { FamilyRow(it, "Android permission", "Approve the VPN request on your first connection.") },
-            ))
-        } else {
+        if (s.kind != Kind.SETUP) {
             FamilyGroup(null, listOf(
-                { FamilyRow(it, if (active) "Connection details" else "Data usage",
-                    if (active && s.live != null) "${Format.bytes(s.live.rx + s.live.tx)} this session"
-                    else "${Format.bytes(s.monthBytes)} this month",
-                    leading = { EntryIcon(Glyph.SPEED) }, onClick = onDetails) },
                 { FamilyRow(it, "App exclusions", exclusions(s.bypassCount),
                     leading = { EntryIcon(Glyph.APPS) }, onClick = onApps) },
                 { FamilyRow(it, "Network rules", networkSummary(s.trustedCount, s.protectElsewhere, s.allowLan),
                     leading = { EntryIcon(Glyph.WIFI) }, onClick = onNetworks) },
             ))
+        }
+    }
+}
+
+@Composable
+private fun ProfileHelp() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    FamilyGroup(null, buildList {
+        add { place ->
+            FamilyRow(place, "Profile requirements", null,
+                Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                leading = { EntryIcon(Glyph.INFO) },
+                trailing = { Symbol(if (expanded) Glyph.EXPAND_LESS else Glyph.EXPAND_MORE) }) { expanded = !expanded }
+        }
+        if (expanded) {
+            add { FamilyRow(it, "One server", "Use its IPv4 address as the WireGuard endpoint.") }
+            add { FamilyRow(it, "Full tunnel", "Include 0.0.0.0/0 and ::/0 in AllowedIPs.") }
+            add { FamilyRow(it, "Android permission", "Approve the VPN request on your first connection.") }
+        }
+    })
+}
+
+@Composable
+private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) -> Unit, stop: () -> Unit) {
+    val active = s.kind.on
+    val cs = MaterialTheme.colorScheme
+    val live = s.live.takeIf { active }
+    val latest = live?.history?.lastOrNull()?.takeIf { s.now - it.at <= 5_000 }
+    Surface(onClick = details, modifier = Modifier.fillMaxWidth().testTag("vpn-summary"),
+        shape = RoundedCornerShape(UiTokens.outerCorner), color = Surfaces.card) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.align(Alignment.CenterVertically).heightIn(min = 52.dp),
+                    verticalArrangement = Arrangement.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (active) "Connection details" else "Data usage", Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.titleMediumEmphasized)
+                        Symbol(Glyph.CHEVRON_RIGHT, size = 20.dp, color = cs.onSurfaceVariant)
+                    }
+                    if (live != null && live.since > 0) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RollingNumber(Format.duration(s.now - live.since), MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant, tabular = true)
+                            Text("·  ${Format.bytes(live.rx + live.tx)}", style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+                when {
+                    s.kind == Kind.PAUSED -> FamilyButton("Turn off VPN", stop, kind = ButtonKind.TEXT)
+                    active && s.kind != Kind.PROBLEM -> PauseButton(pause)
+                }
+            }
+            val values = if (active) listOf(
+                "Download" to (latest?.let { Format.rate(it.down) } ?: "Waiting"),
+                "Upload" to (latest?.let { Format.rate(it.up) } ?: "Waiting"),
+            ) else listOfNotNull("This month" to Format.bytes(s.monthBytes),
+                s.days.lastOrNull()?.let { "Today" to Format.bytes(it) })
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stack = maxWidth < 260.dp * LocalDensity.current.fontScale
+                FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (stack) 1 else 2,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    values.forEachIndexed { index, (label, value) ->
+                        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                            val color = if (index == 0) cs.primary else cs.tertiary
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (active) Symbol(if (index == 0) Glyph.ARROW_DOWNWARD else Glyph.ARROW_UPWARD,
+                                    size = 16.dp, color = color)
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                            }
+                            if (active && latest != null) {
+                                RollingNumber(value, MaterialTheme.typography.titleLarge, color = color, tabular = true)
+                            } else Text(value, style = MaterialTheme.typography.titleLarge, color = color)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -149,10 +223,15 @@ internal fun HomeState.routeSummary(): String {
 }
 
 @Composable
-private fun PauseButton(onPause: (Int) -> Unit, modifier: Modifier) {
+private fun PauseButton(onPause: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        FamilyButton("Pause VPN", { open = true }, glyph = Glyph.PAUSE)
+    Box {
+        val scale = LocalDensity.current.fontScale
+        if (scale <= 1.3f && LocalWindowInfo.current.containerDpSize.width < 400.dp * scale) {
+            HeaderAction(Glyph.PAUSE, "Pause VPN", { open = true }, filled = true)
+        } else {
+            FamilyButton("Pause VPN", { open = true }, glyph = Glyph.PAUSE)
+        }
         FamilyMenu(open, { open = false }, listOf("5 minutes", "15 minutes", "1 hour")) { index ->
             open = false
             onPause(listOf(5, 15, 60)[index])

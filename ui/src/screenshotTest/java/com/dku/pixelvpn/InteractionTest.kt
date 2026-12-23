@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.annotation.Config
 import ua.olex.family.FamilyTheme
 
 class InteractionTest : GalleryFixture() {
@@ -73,6 +74,45 @@ class InteractionTest : GalleryFixture() {
         control.assertTextEquals("Stopping").assertIsNotEnabled()
     }
 
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi")
+    fun summaryAndShortcutsStayInPlaceOnCompactPhones() {
+        var kind by mutableStateOf(Status.Kind.OFF)
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(kind, protectedCheck, live, days = days, now = NOW, pauseUntil = NOW + 300_000))
+            }
+        }
+        fun bounds() = listOf(
+            compose.onNodeWithTag("vpn-control"),
+            compose.onNodeWithTag("vpn-summary"),
+            compose.onNodeWithText("App exclusions"),
+        ).map { it.fetchSemanticsNode().boundsInRoot }
+        val initial = bounds()
+        for (phase in listOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PAUSED)) {
+            compose.runOnIdle { kind = phase }
+            compose.mainClock.advanceTimeBy(1200)
+            compose.waitForIdle()
+            assertEquals(phase.name, initial, bounds())
+            if (phase == Status.Kind.PROTECTED) {
+                compose.onNodeWithContentDescription("Pause VPN").assertHasClickAction()
+            }
+        }
+    }
+
+    @Test fun summaryHandlesSamplingBetweenClockTicksAndDropsStaleRates() {
+        var now by mutableLongStateOf(NOW - 500)
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, now = now))
+            }
+        }
+        val rate = Format.rate(live.history.last().down)
+        compose.onNodeWithContentDescription(rate, useUnmergedTree = true).assertExists()
+        compose.runOnIdle { now = NOW + 5_001 }
+        compose.onNodeWithContentDescription(rate, useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Waiting", useUnmergedTree = true).assertCountEquals(2)
+    }
+
     @Test fun turnOffWhilePausedCancelsResume() {
         var command: Boolean? = null
         compose.setContent {
@@ -121,6 +161,15 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme { HomeScreen(HomeState(Status.Kind.SETUP), onImport = { imports++ }) }
         }
         compose.onNodeWithText("Use VPN").assertDoesNotExist()
+        val help = compose.onNodeWithText("Profile requirements")
+        compose.onNodeWithText("One server").assertDoesNotExist()
+        help.performClick()
+        compose.onNodeWithText("Full tunnel").assertIsDisplayed()
+        compose.waitForIdle()
+        save("home-requirements")
+        help.performClick()
+        compose.onNodeWithText("Full tunnel").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, imports) }
         compose.onNodeWithTag("vpn-control").assertTextEquals("Import profile").performClick()
         compose.runOnIdle { assertEquals(1, imports) }
     }

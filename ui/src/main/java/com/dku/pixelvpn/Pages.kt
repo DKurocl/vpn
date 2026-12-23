@@ -99,7 +99,7 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
 }
 
 @Composable
-internal fun TrafficCard(live: Vpn.Live, now: Long, compact: Boolean = false) {
+private fun TrafficCard(live: Vpn.Live, now: Long) {
     val cs = MaterialTheme.colorScheme
     val end = maxOf(now, live.history.lastOrNull()?.at ?: now)
     val points = remember(live.history, end) { Rates.recent(live.history, end) }
@@ -123,7 +123,7 @@ internal fun TrafficCard(live: Vpn.Live, now: Long, compact: Boolean = false) {
                     Legend("Upload", latest?.up, cs.tertiary, Modifier.weight(1f))
                 }
             }
-            Canvas(Modifier.fillMaxWidth().height(if (compact) 44.dp else 96.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(96.dp)) {
                 val peak = (points.maxOfOrNull { maxOf(it.down, it.up) } ?: 0L).coerceAtLeast(16_000L)
                 val bottom = size.height - 4.dp.toPx()
                 drawLine(cs.outlineVariant, Offset(0f, bottom), Offset(size.width, bottom), 1.dp.toPx())
@@ -151,7 +151,7 @@ internal fun TrafficCard(live: Vpn.Live, now: Long, compact: Boolean = false) {
                 trace(cs.primary) { it.down }
                 trace(cs.tertiary) { it.up }
             }
-            if (!compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("60 s ago", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Text("Now", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }

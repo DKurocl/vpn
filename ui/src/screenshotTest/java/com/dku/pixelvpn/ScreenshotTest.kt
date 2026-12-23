@@ -67,7 +67,7 @@ abstract class GalleryFixture {
 
 class ScreenshotTest : GalleryFixture() {
     @Test fun setup() = shoot("home-setup") { HomeScreen(HomeState(Status.Kind.SETUP, now = NOW)) }
-    @Test fun off() = shoot("home-off") { HomeScreen(HomeState(Status.Kind.OFF, monthBytes = 48_300_000_000, now = NOW)) }
+    @Test fun off() = shoot("home-off") { HomeScreen(HomeState(Status.Kind.OFF, days = days, monthBytes = 48_300_000_000, now = NOW)) }
     @Test fun disconnecting() = shoot("home-disconnecting") { HomeScreen(HomeState(Status.Kind.DISCONNECTING, now = NOW)) }
 
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
@@ -115,7 +115,7 @@ class ScreenshotTest : GalleryFixture() {
     @Test fun details() = shoot("page-details") {
         DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})
     }
-    @Test fun paused() = shoot("home-paused") { HomeScreen(HomeState(Status.Kind.PAUSED, monthBytes = 48_300_000_000, now = NOW, pauseUntil = NOW + 900_000)) }
+    @Test fun paused() = shoot("home-paused") { HomeScreen(HomeState(Status.Kind.PAUSED, days = days, monthBytes = 48_300_000_000, now = NOW, pauseUntil = NOW + 900_000)) }
     @Test fun portal() = shoot("home-portal") {
         HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Wi-Fi", portal = true, message = "This Wi-Fi wants you to sign in first."), live, 48_300_000_000, now = NOW))
     }
