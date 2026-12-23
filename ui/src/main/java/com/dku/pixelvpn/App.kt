@@ -26,12 +26,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         Widgets.refresh(ctx)
-        if (!Prefs.wantUp(ctx) || Vpn.permissionIntent(ctx) != null) return
-        // Rebooted during a pause: the alarm was re-armed by Vpn.init; it resumes on time.
-        if (Prefs.pauseUntil(ctx) > System.currentTimeMillis()) return
+        if (!Prefs.wantUp(ctx)) return
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { Vpn.turn(true) } finally { pending.finish() }
+            try { Vpn.restore() } finally { pending.finish() }
         }
     }
 }

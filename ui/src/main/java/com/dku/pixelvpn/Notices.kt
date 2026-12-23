@@ -90,7 +90,7 @@ class PauseReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { Vpn.resume() } finally { pending.finish() }
+            try { Vpn.resume(manual = intent.action == ACTION_RESUME) } finally { pending.finish() }
         }
     }
 

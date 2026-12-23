@@ -98,12 +98,7 @@ object Vpn {
         app = ctx.applicationContext
         // Android's Always-on VPN (and its boot start) arrives here.
         GoBackend.setAlwaysOnCallback {
-            scope.launch {
-                // A pause the owner asked for wins until it ends.
-                if (Prefs.pauseUntil(app) > System.currentTimeMillis()) { note("Always-on VPN asked to start; paused"); return@launch }
-                note("Always-on VPN started the tunnel")
-                if (!turn(true)) Notices.dropped(app, _error.value ?: "Couldn't reconnect.")
-            }
+            scope.launch { restore(alwaysOn = true) }
         }
         profile = ProfileStore.load(app)
         val paused = Prefs.pauseUntil(app)
@@ -147,8 +142,23 @@ object Vpn {
         if (Status.acceptsSwitch(current, on)) changeState(on, trustedWifi = false)
     }
 
-    suspend fun turn(on: Boolean, trustedWifi: Boolean = false): Boolean = lock.withLock {
-        changeState(on, trustedWifi)
+    suspend fun turn(on: Boolean): Boolean = lock.withLock {
+        changeState(on, trustedWifi = false)
+    }
+
+    // Automatic requests must not cancel a pause that began while waiting for the lock.
+    suspend fun restore(alwaysOn: Boolean = false) = lock.withLock {
+        if (!alwaysOn && !Prefs.wantUp(app)) return@withLock
+        if (Prefs.pauseUntil(app) > System.currentTimeMillis() || permissionIntent(app) != null) return@withLock
+        if (!changeState(true, trustedWifi = false)) Notices.dropped(app, _error.value ?: "Couldn't reconnect.")
+    }
+
+    suspend fun applyNetworkRules() = lock.withLock {
+        when (NetworkRules.currentAction(app, _phase.value)) {
+            NetworkRules.Action.OFF -> changeState(false, trustedWifi = true)
+            NetworkRules.Action.ON -> changeState(true, trustedWifi = false)
+            null -> return@withLock
+        }
     }
 
     /** Called under lock. Returns false when the requested state could not be reached. */
@@ -188,7 +198,7 @@ object Vpn {
                 Prefs.setOffByRule(app, trustedWifi)
                 Prefs.setWantUp(app, false)
                 _phase.value = Phase.OFF
-                note("Disconnected")
+                note(if (trustedWifi) "Disconnected on trusted Wi-Fi" else "Disconnected")
                 stopped()
                 true
             }
@@ -235,11 +245,18 @@ object Vpn {
     }
 
     /** The pause ended (on time, or "Resume now"). */
-    suspend fun resume() {
-        if (_phase.value != Phase.PAUSED && Prefs.pauseUntil(app) == 0L) return
+    suspend fun resume(manual: Boolean) = lock.withLock {
+        if (!pauseCanEnd(Prefs.pauseUntil(app), System.currentTimeMillis(), manual)) return@withLock
         endPause()
         if (_phase.value == Phase.PAUSED) _phase.value = Phase.OFF
-        if (permissionIntent(app) == null && !turn(true)) Notices.dropped(app, _error.value ?: "Couldn't reconnect after the pause.")
+        if (permissionIntent(app) != null) {
+            Prefs.setWantUp(app, false)
+            val message = "Allow VPN access to resume the connection."
+            _error.value = message
+            Notices.dropped(app, message)
+        } else if (!changeState(true, trustedWifi = false)) {
+            Notices.dropped(app, _error.value ?: "Couldn't reconnect after the pause.")
+        }
     }
 
     private fun endPause() {
@@ -461,6 +478,9 @@ object Vpn {
         }
     }
 }
+
+/** A delayed alarm must not resume a cancelled or newer pause. */
+internal fun pauseCanEnd(until: Long, now: Long, manual: Boolean) = until > 0 && (manual || now >= until)
 
 /** Wake a background sampler as soon as a screen needs live counters. */
 internal class Sampling {

@@ -204,7 +204,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     }
     fun rulesChanged() {
         NetworkRules.register(ctx)
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { NetworkRules.apply(ctx) }
+        scope.launch(Dispatchers.IO) { Vpn.applyNetworkRules() }
     }
     fun askNotificationsOnce() {
         if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return

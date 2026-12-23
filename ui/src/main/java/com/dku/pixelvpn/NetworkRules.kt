@@ -27,11 +27,11 @@ object NetworkRules {
     enum class Action { ON, OFF }
 
     /** Pure, unit-tested. [offByRule]: the VPN is off because a trusted Wi-Fi turned it off. */
-    fun decide(onWifi: Boolean, ssid: String?, trusted: Set<String>, protectElsewhere: Boolean, up: Boolean, offByRule: Boolean): Action? {
+    fun decide(onWifi: Boolean, ssid: String?, trusted: Set<String>, protectElsewhere: Boolean, phase: Vpn.Phase, offByRule: Boolean): Action? {
         val trustedHere = onWifi && ssid != null && ssid in trusted
         return when {
-            trustedHere && up -> Action.OFF
-            !trustedHere && !up && (offByRule || protectElsewhere) -> Action.ON
+            trustedHere && phase == Vpn.Phase.ON -> Action.OFF
+            !trustedHere && phase == Vpn.Phase.OFF && (offByRule || protectElsewhere) -> Action.ON
             else -> null
         }
     }
@@ -73,18 +73,12 @@ object NetworkRules {
         runCatching { cm.registerNetworkCallback(request, intent(ctx)) }.onFailure { Vpn.note("Network rules: ${it.message}") }
     }
 
-    /** Looks at the network now and turns the tunnel on or off if a rule says so. */
-    suspend fun apply(ctx: Context) {
-        if (!active(ctx) || Prefs.pauseUntil(ctx) > System.currentTimeMillis() || Vpn.permissionIntent(ctx) != null) return
+    /** Read the current network only once the tunnel lock is held. */
+    fun currentAction(ctx: Context, phase: Vpn.Phase): Action? {
+        if (!active(ctx) || Prefs.pauseUntil(ctx) > System.currentTimeMillis() || Vpn.permissionIntent(ctx) != null) return null
         val wifi = onWifi(ctx)
         val name = if (wifi) ssid(ctx) else null
-        val phase = Vpn.phase.value
-        val up = phase == Vpn.Phase.ON || phase == Vpn.Phase.CONNECTING
-        when (decide(wifi, name, Prefs.trustedWifi(ctx), Prefs.protectElsewhere(ctx), up, Prefs.offByRule(ctx))) {
-            Action.OFF -> { Vpn.note("On trusted Wi-Fi \"$name\": VPN off"); Vpn.turn(false, trustedWifi = true) }
-            Action.ON -> { Vpn.note(if (wifi) "Wi-Fi not trusted: VPN on" else "Mobile data: VPN on"); Vpn.turn(true) }
-            null -> {}
-        }
+        return decide(wifi, name, Prefs.trustedWifi(ctx), Prefs.protectElsewhere(ctx), phase, Prefs.offByRule(ctx))
     }
 }
 
@@ -92,7 +86,7 @@ class NetworkRuleReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { NetworkRules.apply(ctx) } finally { pending.finish() }
+            try { Vpn.applyNetworkRules() } finally { pending.finish() }
         }
     }
 }
