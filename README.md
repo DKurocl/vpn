@@ -15,8 +15,8 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
   through the server: exit IP (Cloudflare trace, ipify fallback), IP country when available, DNS, IPv6 and latency to Cloudflare.
 - **Live numbers.** Download and upload speed, time connected, this session and this month
   on this phone, a timestamped one-minute traffic graph and 30 days of usage.
-- **Apps that skip the VPN.** For banks and services that refuse a foreign IP; Ukrainian apps are
-  suggested. Everything else goes through the server.
+- **Apps that skip the VPN.** Choose exceptions by app name or package. Outside VPN also lets you
+  remove saved exclusions for apps that no longer appear in the launcher.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
 - **Pause.** 5, 15 or 60 minutes, counting down in the status bar (Live Update), back on by itself.
   Choose Turn off VPN during a pause to cancel automatic resume. On hotel and station Wi-Fi the app

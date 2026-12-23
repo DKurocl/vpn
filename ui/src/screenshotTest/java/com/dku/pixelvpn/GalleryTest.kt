@@ -24,8 +24,8 @@ class GalleryTest : GalleryFixture() {
             days = days, bypassCount = 1, trustedCount = 1, protectElsewhere = true)
         val settings = SettingsState(server = "192.0.2.1:51820", version = "1.9.0",
             trusted = setOf("Apartment"), wifiName = "Guest Wi-Fi", protectElsewhere = true)
-        val apps = listOf(AppEntry("com.ftband.mono", "monobank", null, true),
-            AppEntry("org.telegram.messenger", "Telegram", null, false))
+        val apps = listOf(AppEntry("com.ftband.mono", "monobank", null),
+            AppEntry("org.telegram.messenger", "Telegram", null))
         val pages = listOf("session", "connection", "usage", "settings", "networks", "profile",
             "apps", "vibrations", "diagnostics", "setup", "off", "trusted", "checking", "paused", "problem", "portal")
         var current by mutableStateOf(pages.first())

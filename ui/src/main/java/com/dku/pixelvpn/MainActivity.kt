@@ -402,7 +402,7 @@ internal fun logClip(lines: List<String>): ClipData =
         description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     }
 
-/** Apps with a launcher icon, Ukrainian ones suggested first. */
+/** Apps with a launcher icon, sorted by display name. */
 private suspend fun launchableApps(ctx: android.content.Context): List<AppEntry> {
     val pm = ctx.packageManager
     val size = (36 * ctx.resources.displayMetrics.density).toInt()
@@ -415,7 +415,6 @@ private suspend fun launchableApps(ctx: android.content.Context): List<AppEntry>
             AppEntry(
                 info.packageName, pm.getApplicationLabel(info).toString(),
                 runCatching { pm.getApplicationIcon(info).toBitmap(size, size).asImageBitmap() }.getOrNull(),
-                suggested = BypassHints.ukrainian(info.packageName),
             )
         }
         .sortedBy { it.label.lowercase() }

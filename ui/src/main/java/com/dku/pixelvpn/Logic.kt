@@ -169,13 +169,6 @@ internal fun exitCountry(code: String?): String? {
     return Locale.Builder().setRegion(region).build().getDisplayCountry(Locale.ENGLISH)
 }
 
-/** Apps likely to want a Ukrainian IP: well-known ones, and Ukrainian package names. */
-object BypassHints {
-    private val KNOWN = setOf("com.ftband.mono", "ua.privatbank.ap24", "ua.gov.diia.app")
-
-    fun ukrainian(pkg: String) = pkg in KNOWN || pkg.startsWith("ua.") || ".ua." in pkg
-}
-
 /**
  * Ports to try when a network blocks the profile's own one: the same server, then UDP 443 (what
  * HTTPS/QUIC uses, almost never blocked) and 53 (DNS). The server forwards both to WireGuard

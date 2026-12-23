@@ -176,11 +176,12 @@ class LogicTest {
         assertNull(exitCountry(null))
     }
 
-    @Test fun ukrainianAppsAreSuggested() {
-        assertTrue(BypassHints.ukrainian("com.ftband.mono"))
-        assertTrue(BypassHints.ukrainian("ua.gov.diia.app"))
-        assertTrue(BypassHints.ukrainian("com.example.ua.bank"))
-        assertFalse(BypassHints.ukrainian("com.google.android.youtube"))
+    @Test fun exclusionSearchUsesBothLabelAndPackageName() {
+        val app = AppEntry("ua.gov.diia.app", "Дія", null)
+        assertTrue(app.matches("діЯ"))
+        assertTrue(app.matches("GOV.diia"))
+        assertTrue(app.matches(""))
+        assertFalse(app.matches("Bank"))
     }
 
     @Test fun oneStatusFromPhaseAndCheck() {

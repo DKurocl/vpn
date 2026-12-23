@@ -36,7 +36,7 @@ class AccessibilityUiTest {
     @Test fun details() = check { DetailsPage(HomeState(Status.Kind.PROTECTED, ok, live, 48_000_000_000, now = now, days = days, port = 443), {}, {}) }
     @Test fun settings() = check { SettingsPage(SettingsState(system = true to true, server = "141.147.10.20:51820", version = "1.1.0"), {}) }
     @Test fun apps() = check {
-        AppsPage(listOf(AppEntry("com.ftband.mono", "monobank", null, true), AppEntry("org.telegram.messenger", "Telegram", null, false)), setOf("com.ftband.mono"), {}, { _, _ -> })
+        AppsPage(listOf(AppEntry("com.ftband.mono", "monobank", null), AppEntry("org.telegram.messenger", "Telegram", null)), setOf("com.ftband.mono"), {}, { _, _ -> })
     }
     @Test fun networks() = check { NetworksPage(SettingsState(wifiName = "Guest"), {}) }
     @Test fun profile() = check { ProfilePage("192.0.2.1:51820", {}, {}, {}) }

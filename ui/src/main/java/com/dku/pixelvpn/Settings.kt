@@ -100,13 +100,14 @@ fun NetworksPage(
 ) {
     PageScaffold("Network rules", onBack) {
         MainSwitchBar("Auto-connect", s.protectElsewhere, onChange = onProtectElsewhere)
-        Text("Automatically connect on mobile data and Wi-Fi networks you haven't marked as trusted.",
+        Text("Connect on mobile data and untrusted Wi-Fi.",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FamilyGroup("Trusted Wi-Fi", buildList {
             when {
                 s.wifiName != null && s.wifiName !in s.trusted -> add {
-                    FamilyRow(it, "Trust \"${s.wifiName}\"", "VPN turns off while connected here",
-                        onClick = { onTrust(s.wifiName) })
+                    FamilyRow(it, s.wifiName, "Turn off VPN on this network", trailing = {
+                        HeaderAction(Glyph.ADD, "Trust ${s.wifiName}", { onTrust(s.wifiName) })
+                    })
                 }
                 s.wifiUnnamed -> add {
                     FamilyRow(it, "Identify this Wi-Fi", "Android needs precise location to show its name", onClick = onNameWifi)
@@ -114,8 +115,8 @@ fun NetworksPage(
                 s.wifiName == null -> add { FamilyRow(it, "No Wi-Fi connection", "Connect to Wi-Fi to add a network") }
             }
             s.trusted.sorted().forEach { name ->
-                add { FamilyRow(it, name, if (s.wifiName == name) "Connected · Tap to remove" else "Tap to remove",
-                    onClick = { onUntrust(name) }) }
+                add { FamilyRow(it, name, if (s.wifiName == name) "Connected · Trusted" else "Trusted",
+                    trailing = { HeaderAction(Glyph.DELETE, "Remove $name from trusted Wi-Fi", { onUntrust(name) }) }) }
             }
         })
         FamilyGroup("Local devices", listOf(
@@ -125,7 +126,9 @@ fun NetworksPage(
     }
 }
 
-data class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?, val suggested: Boolean)
+data class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?) {
+    fun matches(query: String) = query.isBlank() || label.contains(query, true) || pkg.contains(query, true)
+}
 
 @Composable
 fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, onChange: (String, Boolean) -> Unit) {
@@ -139,14 +142,14 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
         DirectorySearch("Search apps", query, editing, { query = it },
             onOpen = { editing = true; requestKeyboard = true }, onClose = ::closeSearch,
             requestKeyboard = requestKeyboard, onKeyboardRequested = { requestKeyboard = false })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FamilyChip("All apps", !outsideOnly, { outsideOnly = false })
             FamilyChip("Outside VPN", outsideOnly, { outsideOnly = true })
         }
         val messages = remember { Messages() }
         LoadHost(when {
             apps == null -> Load.Loading
-            apps.isEmpty() -> Load.Empty
+            apps.isEmpty() && selected.isEmpty() -> Load.Empty
             else -> Load.Ready(apps)
         }, messages, Modifier.weight(1f).fillMaxWidth(),
             skeleton = {
@@ -157,11 +160,14 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
             }, empty = { EmptyState(Glyph.APPS, "No apps", "No installed apps to show.") }) { entries ->
             // Keep rows in place while selecting neighbours. Only the explicit filter hides apps.
             val filter = selected.takeIf { outsideOnly }
-            val groups = remember(entries, filter, query) {
-                val shown = entries.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
-                val sections = if (filter != null) listOf("Excluded apps" to shown.filter { it.pkg in filter })
-                else listOf("Suggested" to shown.filter { it.suggested }, "Other apps" to shown.filterNot { it.suggested })
-                sections.filter { it.second.isNotEmpty() }
+            val labelCounts = remember(entries) { entries.groupingBy { it.label.lowercase() }.eachCount() }
+            val packages = remember(entries) { entries.mapTo(mutableSetOf()) { it.pkg } }
+            val rows = remember(entries, filter, query) {
+                entries.filter { (filter == null || it.pkg in filter) && it.matches(query) }
+            }
+            // A saved exclusion can outlive an app or its launcher entry. Keep it removable.
+            val missing = remember(packages, filter, query) {
+                filter.orEmpty().filter { it !in packages && (query.isBlank() || it.contains(query, true)) }.sorted()
             }
             val browse = rememberLazyListState()
             val results = rememberLazyListState()
@@ -171,25 +177,30 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
             LazyColumn(Modifier.fillMaxSize().imePadding(), state = scroll,
                 verticalArrangement = Arrangement.spacedBy(UiTokens.rowGap)) {
                 if (!editing) item {
-                    Text("Selected apps use the regular connection while VPN is on.",
+                    Text("Selected apps connect without VPN.",
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (groups.isEmpty()) item {
+                if (rows.isEmpty() && missing.isEmpty()) item {
                     if (outsideOnly && query.isBlank()) {
                         EmptyState(Glyph.APPS, "No apps excluded", "Choose All apps to add an exclusion.")
                     } else EmptyState(Glyph.SEARCH, "No matches", "Try another app name or package.")
                 }
-                groups.forEach { (title, rows) ->
-                    item(key = title) { GroupTitle(title) }
-                    itemsIndexed(rows, key = { _, app -> app.pkg }) { index, app ->
-                        val excluded = app.pkg in selected
-                        FamilyRow(RowPlace(index == 0, index == rows.lastIndex), app.label, app.pkg.replace(".", ".\u200B"), toggle = excluded,
-                            leading = {
-                                if (app.icon != null) Image(app.icon, null, Modifier.size(36.dp))
-                                else EntryIcon(Glyph.APPS)
-                            }, trailing = { PixelSwitch(excluded) }, onClick = { onChange(app.pkg, !excluded) })
-                    }
+                itemsIndexed(rows, key = { _, app -> app.pkg }) { index, app ->
+                    val excluded = app.pkg in selected
+                    val showPackage = labelCounts.getValue(app.label.lowercase()) > 1 ||
+                        (query.isNotBlank() && !app.label.contains(query, true))
+                    FamilyRow(RowPlace(index == 0, index == rows.lastIndex), app.label,
+                        if (showPackage) app.pkg.replace(".", ".\u200B") else null, toggle = excluded,
+                        leading = {
+                            if (app.icon != null) Image(app.icon, null, Modifier.size(36.dp))
+                            else EntryIcon(Glyph.APPS)
+                        }, trailing = { PixelSwitch(excluded) }, onClick = { onChange(app.pkg, !excluded) })
+                }
+                if (missing.isNotEmpty()) item { GroupTitle("Not in app list") }
+                itemsIndexed(missing, key = { _, pkg -> pkg }) { index, pkg ->
+                    FamilyRow(RowPlace(index == 0, index == missing.lastIndex), pkg.replace(".", ".\u200B"), null,
+                        trailing = { HeaderAction(Glyph.DELETE, "Remove exclusion for $pkg", { onChange(pkg, false) }) })
                 }
             }
         }

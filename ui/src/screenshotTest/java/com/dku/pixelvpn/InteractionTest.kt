@@ -242,7 +242,7 @@ class InteractionTest : GalleryFixture() {
     }
 
     @Test fun searchByPackageAndClear() {
-        val app = AppEntry("org.telegram.messenger", "Telegram", null, false)
+        val app = AppEntry("org.telegram.messenger", "Telegram", null)
         var excluded by mutableStateOf(setOf<String>())
         compose.setContent {
             FamilyTheme {
@@ -256,11 +256,48 @@ class InteractionTest : GalleryFixture() {
         field.performTextInput("missing")
         compose.onNodeWithText("No matches").assertExists()
         field.performTextReplacement("messenger")
+        compose.onNodeWithText("org.\u200Btelegram.\u200Bmessenger").assertExists()
         compose.onNodeWithText("Telegram").performClick()
         compose.onNodeWithText("Outside VPN").assertExists()
         compose.onNodeWithContentDescription("Close search").performClick()
         compose.onNodeWithText("Telegram").assertIsOn()
+        compose.onNodeWithText("org.\u200Btelegram.\u200Bmessenger").assertDoesNotExist()
         compose.runOnIdle { assertEquals(setOf(app.pkg), excluded) }
+    }
+
+    @Test fun savedExclusionsStayRemovableAndSameNamesAreDistinct() {
+        val apps = listOf(AppEntry("one.app", "Notes", null), AppEntry("two.app", "Notes", null))
+        var selected by mutableStateOf(setOf("old.app", "two.app"))
+        compose.setContent {
+            FamilyTheme {
+                AppsPage(apps, selected, {}) { pkg, on ->
+                    selected = if (on) selected + pkg else selected - pkg
+                }
+            }
+        }
+        compose.onNodeWithText("one.\u200Bapp").assertIsOff()
+        compose.onNodeWithText("two.\u200Bapp").assertIsOn()
+        compose.onNodeWithText("Outside VPN").performClick()
+        compose.onNodeWithContentDescription("Remove exclusion for old.app").performClick()
+        compose.onNodeWithText("Not in app list").assertDoesNotExist()
+        compose.onNodeWithText("two.\u200Bapp").assertIsOn()
+        compose.runOnIdle { assertEquals(setOf("two.app"), selected) }
+    }
+
+    @Test fun wifiUsesExplicitAddAndRemoveActions() {
+        var trusted by mutableStateOf(emptySet<String>())
+        compose.setContent {
+            FamilyTheme {
+                NetworksPage(SettingsState(wifiName = "Home", trusted = trusted), {},
+                    onTrust = { trusted = trusted + it }, onUntrust = { trusted = trusted - it })
+            }
+        }
+        compose.onNodeWithText("Home").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Trust Home").assertWidthIsEqualTo(48.dp).performClick()
+        compose.onNodeWithText("Connected · Trusted").assertExists()
+        compose.onNodeWithContentDescription("Remove Home from trusted Wi-Fi").performClick()
+        compose.onNodeWithContentDescription("Trust Home").assertExists()
+        compose.runOnIdle { check(trusted.isEmpty()) }
     }
 
     @Test fun optionalDiagnosticsDoNotDelayTheResultOrFlashUnavailable() {
@@ -310,7 +347,7 @@ class InteractionTest : GalleryFixture() {
     }
 
     @Test fun selectingNeighboursKeepsTheListStable() {
-        val apps = listOf("Aster", "Birch", "Cedar").map { AppEntry("test.$it", it, null, false) }
+        val apps = listOf("Aster", "Birch", "Cedar").map { AppEntry("test.$it", it, null) }
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
@@ -362,7 +399,7 @@ class InteractionTest : GalleryFixture() {
     }
 
     @Test fun filterPreservesScrollWhenReturningToAllApps() {
-        val apps = List(60) { AppEntry("app.$it", "App $it", null, false) }
+        val apps = List(60) { AppEntry("app.$it", "App $it", null) }
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
