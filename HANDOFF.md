@@ -48,7 +48,7 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - Widget actions request a specific direction. A delayed disconnect leaves a timed pause
   intact. Widget picker previews use synthetic data.
 - The 30-day chart accepts taps, horizontal drags and accessibility progress changes.
-  The 10 TB comparison uses phone counters. Server billing data is unavailable.
+  Totals reflect phone downloads and uploads. Server billing data is unavailable.
 - App exclusions keep their list position while toggling. Outside VPN shows only excluded apps.
 - Haptics use the central button and status changes. Protected is felt once per connection.
 

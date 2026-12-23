@@ -125,7 +125,7 @@ class ScreenshotTest : GalleryFixture() {
         DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})
     }
     @Test fun settings() = shoot("page-settings") {
-        SettingsPage(SettingsState(allowLan = false, bypassCount = 2, system = true to false, server = "141.147.10.20:51820", version = "1.0.0"), {})
+        SettingsPage(SettingsState(allowLan = false, system = true to false, server = "141.147.10.20:51820", version = "1.0.0"), {})
     }
     @Test fun apps() = shoot("page-apps") {
         AppsPage(

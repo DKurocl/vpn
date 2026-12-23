@@ -19,7 +19,6 @@ import ua.olex.family.*
 
 data class SettingsState(
     val allowLan: Boolean = false,
-    val bypassCount: Int = 0,
     /** Always-on and "Block connections without VPN" from Android, when it can tell (tunnel up). */
     val system: Pair<Boolean, Boolean>? = null,
     val server: String? = null,
@@ -48,16 +47,12 @@ internal fun networkSummary(count: Int, auto: Boolean, lan: Boolean) = listOfNot
 @Composable
 fun SettingsPage(
     s: SettingsState, onBack: () -> Unit,
-    onApps: () -> Unit = {}, onNetworks: () -> Unit = {}, onAndroidVpn: () -> Unit = {},
+    onAndroidVpn: () -> Unit = {},
     onProfile: () -> Unit = {}, onTile: () -> Unit = {}, onWidget: () -> Unit = {},
-    onHaptics: (Boolean) -> Unit = {}, onLog: () -> Unit = {}, onVibrations: () -> Unit = {},
+    onLog: () -> Unit = {}, onVibrations: () -> Unit = {},
 ) {
     PageScaffold("Settings", onBack) {
         FamilyGroup("Protection", listOf(
-            { FamilyRow(it, "App exclusions", exclusions(s.bypassCount),
-                leading = { AccentDisc(Glyph.APPS, Accent.APPS) }, onClick = onApps) },
-            { FamilyRow(it, "Network rules", networkSummary(s.trusted.size, s.protectElsewhere, s.allowLan),
-                leading = { AccentDisc(Glyph.WIFI, Accent.CONNECTION) }, onClick = onNetworks) },
             { FamilyRow(it, "Android VPN settings", when {
                 s.system == null -> "Always-on VPN and connection blocking"
                 s.system.second -> "Connections without VPN blocked"
@@ -71,14 +66,13 @@ fun SettingsPage(
             { FamilyRow(it, "Add Quick Settings tile", "Switch VPN from the notification shade", onClick = onTile) },
             { FamilyRow(it, "Add widget", "See status and switch VPN on the home screen", onClick = onWidget) },
         ))
-        FamilyGroup("App", buildList {
-            add { SwitchRow(it, "Haptics", "Feel changes in VPN status", s.haptics, onChange = onHaptics) }
-            if (s.haptics) add { FamilyRow(it, "Vibrations", "Try and choose each pattern",
-                leading = { AccentDisc(Glyph.VIBRATION, Accent.SOUND) }, onClick = onVibrations) }
-            add { FamilyRow(it, "VPN log", "View connection events",
-                leading = { AccentDisc(Glyph.HISTORY, Accent.SYSTEM) }, onClick = onLog) }
-            add { FamilyRow(it, "Version", s.version) }
-        })
+        FamilyGroup("App", listOf(
+            { FamilyRow(it, "Vibration", if (s.haptics) "On for taps and VPN status" else "Off",
+                leading = { AccentDisc(Glyph.VIBRATION, Accent.SOUND) }, onClick = onVibrations) },
+            { FamilyRow(it, "VPN log", "View connection events",
+                leading = { AccentDisc(Glyph.HISTORY, Accent.SYSTEM) }, onClick = onLog) },
+            { FamilyRow(it, "Version", s.version) },
+        ))
     }
 }
 
@@ -218,8 +212,13 @@ fun LogPage(lines: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onClear
 }
 
 @Composable
-fun VibrationsContent(chosen: Map<Haptics.Cue, Int>, shaped: Boolean, onBack: () -> Unit = {}, onTry: (Haptics.Cue, Int) -> Unit = { _, _ -> }) {
-    PageScaffold("Vibrations", onBack) {
+fun VibrationsContent(
+    chosen: Map<Haptics.Cue, Int>, shaped: Boolean, enabled: Boolean = true,
+    onBack: () -> Unit = {}, onEnabled: (Boolean) -> Unit = {}, onTry: (Haptics.Cue, Int) -> Unit = { _, _ -> },
+) {
+    PageScaffold("Vibration", onBack) {
+        MainSwitchBar("Use vibration", enabled, onChange = onEnabled)
+        if (!enabled) return@PageScaffold
         Text(if (shaped) "Patterns tuned for this phone. Tap to preview and save." else "Tap a pattern to preview and save it.",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Haptics.Cue.entries.forEach { cue ->

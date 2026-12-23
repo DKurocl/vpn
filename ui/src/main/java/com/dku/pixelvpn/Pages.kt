@@ -85,12 +85,10 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
                 ))
             }
         }
-        val percent = s.monthBytes * 100.0 / Usage.FREE_BYTES
-        val share = if (percent > 0 && percent < .01) "<0.01%" else "%.2f%%".format(Locale.ROOT, percent)
         HeroCard {
             Text("This month", style = MaterialTheme.typography.titleMedium)
             Text(Format.bytes(s.monthBytes), style = MaterialTheme.typography.displaySmallEmphasized)
-            Text("Downloads and uploads on this phone\n$share of 10\u00a0TB", style = MaterialTheme.typography.bodyMedium)
+            Text("VPN downloads and uploads on this phone", style = MaterialTheme.typography.bodyMedium)
         }
         if (s.days.any { it > 0 }) DaysChart(s.days, s.now)
         else Text("Daily traffic will appear here after you use VPN.",

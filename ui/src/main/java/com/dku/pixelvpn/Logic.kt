@@ -93,9 +93,6 @@ object Rates {
 }
 
 object Usage {
-    /** Oracle Cloud's free outbound data per month (10 TB). */
-    const val FREE_BYTES = 10_000_000_000_000L
-
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val d = Instant.ofEpochMilli(epochMs).atZone(zone)
         return "%04d%02d".format(Locale.ROOT, d.year, d.monthValue)

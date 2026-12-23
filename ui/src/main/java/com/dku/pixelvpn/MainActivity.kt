@@ -264,7 +264,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
         onPauseOrDispose { }
     }
     val settings = SettingsState(
-        allowLan, bypass.size, system,
+        allowLan, system,
         Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
         remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
         trusted = trusted, wifiName = wifiName,
@@ -305,7 +305,6 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                     onExport = { withFingerprint("Export profile") { exporter.launch("vpn.conf") } },
                 )
                 Page.SETTINGS -> SettingsPage(settings, ::back,
-                    onApps = { open(Page.APPS) }, onNetworks = { open(Page.NETWORKS) },
                     onProfile = { open(Page.PROFILE) },
                     onAndroidVpn = { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
                     onTile = {
@@ -321,12 +320,12 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                             show("Touch and hold the home screen, then choose Widgets and find VPN.")
                         }
                     },
-                    onHaptics = { haptics = it; Prefs.setHaptics(ctx, it) },
                     onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },
                 )
                 Page.VIBRATIONS -> {
                     var takes by remember { mutableStateOf(Haptics.Cue.entries.associateWith { Prefs.hapticTake(ctx, it.name) }) }
-                    VibrationsContent(takes, remember { Haptics.shaped(ctx) }, onBack = ::back) { cue, take ->
+                    VibrationsContent(takes, remember { Haptics.shaped(ctx) }, haptics, onBack = ::back,
+                        onEnabled = { haptics = it; Prefs.setHaptics(ctx, it) }) { cue, take ->
                         Prefs.setHapticTake(ctx, cue.name, take); takes = takes + (cue to take)
                         Haptics.play(ctx, cue, Haptics.takes.getValue(cue)[take])
                     }

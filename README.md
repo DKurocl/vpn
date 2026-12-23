@@ -9,11 +9,12 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 - **Connection.** The route from phone to server runs through the central shield. A dotted line
   becomes solid and the shield gains a check when the exit IP is verified. Tap the central button
   to connect, disconnect or resume. Pull down to check again. App exclusions and network
-  rules open from Home.
+  rules open from Home. The ring and route appear on launch and return from the background.
+  Battery Saver and the system animation setting can disable this motion.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
   through the server: exit IP (Cloudflare trace, ipify fallback), city, DNS, IPv6 and latency.
-- **Live numbers.** Download and upload speed, time connected, this session and this month (against
-  Oracle's free 10 TB), a timestamped one-minute traffic graph and 30 days of usage.
+- **Live numbers.** Download and upload speed, time connected, this session and this month
+  on this phone, a timestamped one-minute traffic graph and 30 days of usage.
 - **Apps that skip the VPN.** For banks and services that refuse a foreign IP; Ukrainian apps are
   suggested. Everything else goes through the server.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
@@ -53,3 +54,5 @@ Use `./gradlew lint test assembleDebug :ui:lintRelease` and
 and compares Robolectric captures with reviewed images, including 360 dp at 100% and 200% in both themes.
 Use `gradlew.bat` on Windows. Device accessibility checks run with `:ui:connectedDebugAndroidTest`.
 The shared `:family` module supplies the theme, page stack, controls, and motion tests.
+`OpeningTest` records the foreground entrance in `ui/build/screenshots/vpn-opening/`
+and checks that the dots stay clear of the ring at full resolution.

@@ -310,6 +310,26 @@ class InteractionTest : GalleryFixture() {
         assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
     }
 
+    @Test fun vibrationSettingsStayAccessibleWhenDisabled() {
+        var open by mutableStateOf(false)
+        var enabled by mutableStateOf(false)
+        compose.setContent {
+            FamilyTheme {
+                if (open) {
+                    VibrationsContent(emptyMap(), true, enabled, onEnabled = { enabled = it })
+                } else SettingsPage(SettingsState(haptics = enabled), {}, onVibrations = { open = true })
+            }
+        }
+        compose.onNodeWithText("App exclusions").assertDoesNotExist()
+        compose.onNodeWithText("Network rules").assertDoesNotExist()
+        compose.onNodeWithText("Vibration").performClick()
+        compose.onNodeWithText("Seal").assertDoesNotExist()
+        compose.onNodeWithText("Use vibration").assertIsOff().performClick()
+        compose.onNodeWithText("Seal").assertExists()
+        compose.onNodeWithText("Use vibration").assertIsOn().performClick()
+        compose.onNodeWithText("Seal").assertDoesNotExist()
+    }
+
     @Test fun trustedWifiExplainsOffAndOffersNetworkRules() {
         var opened = false
         compose.setContent {
