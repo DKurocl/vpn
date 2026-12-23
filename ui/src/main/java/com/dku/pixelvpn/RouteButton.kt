@@ -3,6 +3,8 @@
 package com.dku.pixelvpn
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +45,10 @@ import kotlin.math.roundToInt
 
 /** The two ends of the route only join with a solid line after the exit check passes. */
 @Composable
-internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry: Boolean, onClick: () -> Unit) {
+internal fun RouteButton(
+    kind: Kind, tone: StatusColors, headline: String, retry: Boolean,
+    opening: State<Float>?, onClick: () -> Unit,
+) {
     val context = LocalContext.current
     val action = if (retry) "Try again" else Status.action(kind)
     val verified = kind == Kind.PROTECTED
@@ -97,6 +102,9 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
     val enabled = kind != Kind.DISCONNECTING
     var pressed by remember { mutableStateOf(false) }
     val scale by pressScale(pressed && enabled, .93f)
+    // Only transform the artwork. The button keeps its full hit area from the first frame.
+    fun entrance() = if (still) 1f else opening?.value ?: 1f
+    fun discScale() = scale * (.74f + .26f * LinearOutSlowInEasing.transform((entrance() / .68f).coerceAtMost(1f)))
     val styles = MaterialTheme.typography
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -128,30 +136,48 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
             val left = RouteLeg(Path().apply {
                 moveTo(gap, size.height - edge)
                 cubicTo(gap + bend, size.height - edge, startX - bend, startY, startX, startY)
-            }, this)
+            }, this, ringAtStart = false)
             val right = RouteLeg(Path().apply {
                 moveTo(size.width - startX, size.height - startY)
                 cubicTo(size.width - startX + bend, size.height - startY, size.width - gap - bend, edge, size.width - gap, edge)
-            }, this)
+            }, this, ringAtStart = true)
             val ring = Rect(size.center, radius)
             val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
             onDrawBehind {
                 val position = if (still) destination else travel.value.coerceIn(0f, destination)
-                val fill = ((position - .32f) / .42f).coerceIn(0f, 1f)
+                val t = entrance()
+                val sweep = FastOutSlowInEasing.transform((t / .88f).coerceAtMost(1f))
+                val fill = minOf(sweep, ((position - .32f) / .42f).coerceIn(0f, 1f))
                 if (hasRoute) {
-                    left.draw(this, signal, position / .32f)
-                    right.draw(this, signal, (position - .74f) / .26f)
+                    val spread = FastOutSlowInEasing.transform(((t - .28f) / .62f).coerceIn(0f, 1f))
+                    left.draw(this, signal, position / .32f, spread)
+                    right.draw(this, signal, (position - .74f) / .26f, spread)
                 }
-                drawCircle(cs.surfaceContainerHighest, radius, style = stroke)
+                if (sweep == 1f) {
+                    drawCircle(cs.surfaceContainerHighest, radius, style = stroke)
+                } else if (sweep > 0f) {
+                    val track = lerp(cs.primary, cs.surfaceContainerHighest, sweep)
+                    drawArc(track, 150f, 180f * sweep, false, ring.topLeft, ring.size, style = stroke)
+                    drawArc(track, -30f, 180f * sweep, false, ring.topLeft, ring.size, style = stroke)
+                }
                 if (fill > 0f) {
                     drawArc(signal, 150f, 180f * fill, false, ring.topLeft, ring.size, style = stroke)
-                    drawArc(signal, 150f, -180f * fill, false, ring.topLeft, ring.size, style = stroke)
+                    if (sweep < 1f && verified) {
+                        drawArc(signal, -30f, 180f * fill, false, ring.topLeft, ring.size, style = stroke)
+                    } else {
+                        drawArc(signal, 150f, -180f * fill, false, ring.topLeft, ring.size, style = stroke)
+                    }
                 }
-                drawCircle(color, (size.height / 2f - margin.toPx()) * scale)
+                drawCircle(color, (size.height / 2f - margin.toPx()) * discScale())
             }
         }) {
             if (hasRoute) {
-                val disc = Modifier.padding(inset).size(terminal)
+                val disc = Modifier.padding(inset).size(terminal).graphicsLayer {
+                    val show = LinearOutSlowInEasing.transform(((entrance() - .48f) / .52f).coerceIn(0f, 1f))
+                    scaleX = .5f + .5f * show
+                    scaleY = scaleX
+                    alpha = show
+                }
                 val connected = verified && (still || reachedCloud)
                 val phone = (busy && kind != Kind.DISCONNECTING) || verified
                 Box(disc.align(AbsoluteAlignment.BottomLeft).background(
@@ -175,7 +201,7 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(circle).graphicsLayer { scaleX = scale; scaleY = scale },
+            Box(Modifier.size(circle).graphicsLayer { scaleX = discScale(); scaleY = scaleX },
                 contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(if (large) 54.dp else 64.dp), contentAlignment = Alignment.Center) {
@@ -205,24 +231,34 @@ internal fun RouteButton(kind: Kind, tone: StatusColors, headline: String, retry
 }
 
 /** Measure along each curve so the dots are evenly spaced even on narrow screens. */
-private class RouteLeg(path: Path, density: Density) {
+private class RouteLeg(path: Path, density: Density, private val ringAtStart: Boolean) {
     private val measure = PathMeasure().apply { setPath(path, false) }
     private val segment = Path()
     private val stroke = Stroke(with(density) { 3.dp.toPx() }, cap = StrokeCap.Round)
     private val intervals = (measure.length / with(density) { 10.dp.toPx() }).roundToInt().coerceAtLeast(1)
-    private val dots = List(intervals + 1) { measure.getPosition(measure.length * it / intervals) }
+    // Only the continuous line meets the ring. Leave a full dot interval clear at that end.
+    private val indices = if (ringAtStart) 1..intervals else 0 until intervals
+    private val dots = indices.map { measure.getPosition(measure.length * it / intervals) }
 
-    fun draw(scope: DrawScope, color: Color, fraction: Float) = with(scope) {
+    fun draw(scope: DrawScope, color: Color, fraction: Float, spread: Float) = with(scope) {
         val fill = fraction.coerceIn(0f, 1f)
-        val dot = color.copy(alpha = color.alpha * .48f)
-        val first = if (fill == 0f) 0 else (fill * intervals).toInt() + 1
-        for (i in first..intervals) drawCircle(dot, stroke.width * .64f, dots[i])
-        if (fill > 0f) {
+        if (fill < 1f) {
+            val dot = color.copy(alpha = color.alpha * .48f)
+            for (i in indices) {
+                val at = i.toFloat() / intervals
+                if (fill > 0f && at <= fill) continue
+                val distance = if (ringAtStart) at else 1f - at
+                val scale = (1f + (spread - distance) * intervals).coerceIn(0f, 1f)
+                if (scale > 0f) drawCircle(dot, stroke.width * .64f * scale, dots[i - indices.first])
+            }
+        }
+        val start = if (ringAtStart) 0f else 1f - spread
+        val end = if (ringAtStart) minOf(fill, spread) else fill
+        if (end > start) {
             segment.reset()
-            val end = measure.length * fill
-            measure.getSegment(0f, end, segment)
+            measure.getSegment(measure.length * start, measure.length * end, segment)
             drawPath(segment, color, style = stroke)
-            if (fill < 1f) drawCircle(color, stroke.width * 1.4f, measure.getPosition(end))
+            if (fill < 1f && end == fill) drawCircle(color, stroke.width * 1.4f, measure.getPosition(measure.length * end))
         }
     }
 }

@@ -4,14 +4,26 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
-
 import android.window.SplashScreenView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
 
@@ -25,6 +37,30 @@ fun Modifier.splashReveal(state: RevealState): Modifier = graphicsLayer {
     val t = state.value.coerceIn(0f, 1f)
     alpha = FamilyMotion.launchAlpha.transform(t)
     translationY = 20.dp.toPx() * (1f - FamilyMotion.launchPosition.transform(t))
+}
+
+/** One entrance per foreground visit. The system splash is optional, including on a hot start. */
+@Composable
+fun rememberLaunchProgress(reveal: RevealState): State<Float> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val still = decorationOff
+    val progress = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(lifecycle, reveal, still) {
+        if (still) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            progress.snapTo(0f)
+            // A dialog can pause the activity without stopping it. Don't replay on dismissal.
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            snapshotFlow { reveal.value >= .5f }.collectLatest { visible ->
+                if (!visible) progress.snapTo(0f)
+                else progress.animateTo(1f, tween(FamilyMotion.launchArtwork, easing = LinearEasing))
+            }
+        }
+    }
+    return progress.asState()
 }
 
 /** Hand over the native launch window after its icon motion. A warm launch starts settled. */

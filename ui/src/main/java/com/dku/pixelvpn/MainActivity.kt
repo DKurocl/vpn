@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,11 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.dku.pixelvpn.Status.on
@@ -79,7 +83,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) shortcut.value = intent?.launchAction()
         setContent {
             FamilyTheme {
-                Box(Modifier.splashReveal(reveal)) { Root(shortcut.value) { shortcut.value = null } }
+                VpnWindow(reveal) { opening ->
+                    Root(shortcut.value, opening) { shortcut.value = null }
+                }
             }
         }
     }
@@ -93,7 +99,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
+internal fun VpnWindow(reveal: RevealState, content: @Composable (State<Float>) -> Unit) {
+    val opening = rememberLaunchProgress(reveal)
+    Box(Modifier.fillMaxSize().background(Surfaces.page).splashReveal(reveal).graphicsLayer {
+        val remaining = 1f - opening.value
+        translationY = 14.dp.toPx() * remaining * remaining * remaining
+        alpha = 1f - .25f * remaining * remaining
+    }) {
+        content(opening)
+    }
+}
+
+@Composable
+private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Widgets.publishPreview(ctx.applicationContext) } }
     val scope = rememberCoroutineScope()
@@ -106,16 +124,16 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
     val error by Vpn.error.collectAsStateWithLifecycle()
     val kind = Status.of(phase, check.state)
 
-    // Both Home and Settings can open the same page. Keep its parent in the saved route.
+    // Keep the full path so Back restores the parent after activity recreation.
     var route by rememberSaveable {
         mutableStateOf(if (shortcut == LaunchAction.SETTINGS) Page.SETTINGS.name else null)
     }
     val showsRates = route == null || route?.substringAfterLast('/') == Page.DETAILS.name
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, phase, showsRates) {
         if (!showsRates) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val connected = phase == Vpn.Phase.ON
             if (connected) Vpn.watch()
             try {
@@ -257,7 +275,7 @@ private fun Root(shortcut: LaunchAction?, onShortcutDone: () -> Unit) {
         PageHost(route, ::parent, { it?.let { path -> 1 + path.count { ch -> ch == '/' } } ?: 0 }, ::back) { path ->
             when (path?.let { Page.valueOf(it.substringAfterLast('/')) } ?: Page.HOME) {
                 Page.HOME -> HomeScreen(
-                    home, onUseVpn = ::turn,
+                    home, opening = opening, onUseVpn = ::turn,
                     onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
                     onDetails = { open(Page.DETAILS) }, onDismissError = Vpn::clearError,
                     onPause = { m -> askNotificationsOnce(); scope.launch { Vpn.pause(m) } },

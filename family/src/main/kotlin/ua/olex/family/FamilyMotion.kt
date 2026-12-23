@@ -123,6 +123,8 @@ internal object FamilyMotion {
     const val revealDelay = 83L
     // motion: MM-16 platform motion-sources.md#32
     const val reveal = 266L
+    // motion: MM-16 choice none
+    const val launchArtwork = 560
     // motion: MM-03 choice none
     const val morphEnter = 380
     // motion: MM-03 choice none

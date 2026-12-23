@@ -60,6 +60,7 @@ fun HomeScreen(
     onDetails: () -> Unit = {}, onDismissError: () -> Unit = {},
     onPause: (Int) -> Unit = {}, onCheck: () -> Unit = {},
     onApps: () -> Unit = {}, onNetworks: () -> Unit = {},
+    opening: State<Float>? = null,
 ) {
     val active = s.kind.on
     PageScaffold("VPN", null, actions = { HeaderAction(Glyph.SETTINGS, "Settings", onSettings) },
@@ -76,7 +77,7 @@ fun HomeScreen(
         Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 12.dp + extra, bottom = 16.dp + extra / 2),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RouteButton(s.kind, tone, headline, retry = failure != null) {
+                RouteButton(s.kind, tone, headline, retry = failure != null, opening = opening) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
                         Kind.DISCONNECTING -> Unit

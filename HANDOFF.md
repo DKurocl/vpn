@@ -35,7 +35,9 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 
 - The adaptive launcher, themed layer and splash share the keyhole silhouette in
   `ic_launcher_foreground.xml`. The 420 ms gesture plays on the system splash window.
-  `SplashHandoff` reveals the content only when Android supplies this window.
+  `SplashHandoff` handles that window when available. `rememberLaunchProgress` runs the
+  560 ms entrance in the app on initial launch and after a stop. The route and control
+  stay interactive throughout. Battery Saver and disabled animations skip the entrance.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
   check only when the route is verified. A pause keeps the timed resume until you tap Turn off VPN.
