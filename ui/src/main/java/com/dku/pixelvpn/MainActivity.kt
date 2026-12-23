@@ -60,6 +60,7 @@ internal enum class LaunchAction { CONNECT, DISCONNECT, SETTINGS }
 
 internal fun Intent.launchAction(): LaunchAction? = when {
     action == TileService.ACTION_QS_TILE_PREFERENCES -> LaunchAction.SETTINGS
+    component?.className != MainActivity.COMMAND_ALIAS -> null
     getStringExtra(MainActivity.EXTRA_TURN) == "on" -> LaunchAction.CONNECT
     getStringExtra(MainActivity.EXTRA_TURN) == "off" -> LaunchAction.DISCONNECT
     else -> null
@@ -101,7 +102,10 @@ class MainActivity : ComponentActivity() {
         shortcut.value = intent.launchAction()
     }
 
-    companion object { const val EXTRA_TURN = "turn" }
+    companion object {
+        const val COMMAND_ALIAS = "com.dku.pixelvpn.VpnCommand"
+        const val EXTRA_TURN = "turn"
+    }
 }
 
 @Composable

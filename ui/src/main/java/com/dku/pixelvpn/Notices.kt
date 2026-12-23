@@ -34,7 +34,7 @@ object Notices {
 
     private fun open(ctx: Context, turnOn: Boolean = false): PendingIntent {
         val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (turnOn) i.putExtra(MainActivity.EXTRA_TURN, "on")
+        if (turnOn) i.setClassName(ctx, MainActivity.COMMAND_ALIAS).putExtra(MainActivity.EXTRA_TURN, "on")
         return PendingIntent.getActivity(ctx, if (turnOn) 11 else 10, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

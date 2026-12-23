@@ -3,14 +3,14 @@
     <shortcut android:shortcutId="connect" android:enabled="true" android:icon="@drawable/shortcut_on"
         android:shortcutShortLabel="@string/shortcut_on">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="com.dku.pixelvpn"
-            android:targetClass="com.dku.pixelvpn.MainActivity">
+            android:targetClass="com.dku.pixelvpn.VpnCommand">
             <extra android:name="turn" android:value="on" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="disconnect" android:enabled="true" android:icon="@drawable/shortcut_off"
         android:shortcutShortLabel="@string/shortcut_off">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="com.dku.pixelvpn"
-            android:targetClass="com.dku.pixelvpn.MainActivity">
+            android:targetClass="com.dku.pixelvpn.VpnCommand">
             <extra android:name="turn" android:value="off" />
         </intent>
     </shortcut>

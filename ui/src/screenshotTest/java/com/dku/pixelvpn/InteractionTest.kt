@@ -21,12 +21,27 @@ class InteractionTest : GalleryFixture() {
         val tile = Intent(TileService.ACTION_QS_TILE_PREFERENCES)
         assertEquals(LaunchAction.SETTINGS, tile.launchAction())
         assertEquals(null, Intent(Intent.ACTION_MAIN).launchAction())
-        assertEquals(LaunchAction.CONNECT, Intent().putExtra(MainActivity.EXTRA_TURN, "on").launchAction())
-        assertEquals(LaunchAction.DISCONNECT, Intent().putExtra(MainActivity.EXTRA_TURN, "off").launchAction())
-        assertEquals(null, Intent().putExtra(MainActivity.EXTRA_TURN, "unknown").launchAction())
+        val command = Intent().setClassName(compose.activity, MainActivity.COMMAND_ALIAS)
+        assertEquals(LaunchAction.CONNECT, command.putExtra(MainActivity.EXTRA_TURN, "on").launchAction())
+        assertEquals(LaunchAction.DISCONNECT, command.putExtra(MainActivity.EXTRA_TURN, "off").launchAction())
+        assertEquals(null, command.putExtra(MainActivity.EXTRA_TURN, "unknown").launchAction())
         assertEquals(null, tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED))
         assertEquals("VPN is already in Quick Settings", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED))
         assertEquals("VPN tile added", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED))
+    }
+
+    @Test fun onlyThePrivateAliasAcceptsTunnelCommands() {
+        val ctx = compose.activity
+        val flags = android.content.pm.PackageManager.PackageInfoFlags.of(android.content.pm.PackageManager.GET_ACTIVITIES.toLong())
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, flags).activities!!.single {
+            it.name == MainActivity.COMMAND_ALIAS
+        }
+        check(!info.exported)
+        assertEquals(MainActivity::class.java.name, info.targetActivity)
+        for (turn in listOf("on", "off")) {
+            assertEquals(null, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TURN, turn).launchAction())
+            assertEquals(null, Intent().putExtra(MainActivity.EXTRA_TURN, turn).launchAction())
+        }
     }
 
     @Test fun clipboardMarksConnectionLogsAsSensitive() {
