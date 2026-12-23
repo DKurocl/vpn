@@ -48,6 +48,29 @@ jobs:
           path: |
             ui/build/reports/
             ui/build/test-results/
+      - name: Build the Pixel APK and verify it against the emulator build
+        run: |
+          mkdir -p emulator
+          cp ui/build/outputs/apk/release/ui-release.apk emulator/
+          ./gradlew :ui:assembleRelease -PpixelOnly=true --no-daemon
+          python3 - <<'PY'
+          from zipfile import ZipFile
+
+          with ZipFile("emulator/ui-release.apk") as full, ZipFile("ui/build/outputs/apk/release/ui-release.apk") as pixel:
+              expected = {name for name in full.namelist() if not name.startswith("lib/x86_64/")}
+              if "lib/arm64-v8a/libwg-go.so" not in expected or "lib/x86_64/libwg-go.so" not in full.namelist():
+                  raise SystemExit("Universal APK is missing a WireGuard library")
+              if set(pixel.namelist()) != expected:
+                  raise SystemExit("Pixel APK must only remove the x86_64 libraries")
+              for name in expected:
+                  if pixel.read(name) != full.read(name):
+                      raise SystemExit(f"Pixel APK differs from emulator build in {name}")
+              print(f"Verified {len(expected)} identical entries for Pixel")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VPN-emulator
+          path: emulator/ui-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: VPN-install
@@ -95,7 +118,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VPN-install
+          name: VPN-emulator
           path: release
       - uses: actions/download-artifact@v4
         with:
