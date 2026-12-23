@@ -32,7 +32,7 @@ internal fun tileState(kind: Status.Kind) = when {
     else -> Tile.STATE_INACTIVE
 }
 
-/** Quick Settings: one tap on or off; the subtitle says where traffic leaves and how fast. */
+/** Quick Settings: one tap on or off, with the current protection status. */
 class VpnTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
