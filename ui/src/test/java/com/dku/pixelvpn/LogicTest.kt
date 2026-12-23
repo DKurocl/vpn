@@ -149,6 +149,14 @@ class LogicTest {
         assertEquals(1, requests)
     }
 
+    @Test fun exportsRequireBothProfileAndDestination() {
+        val file = java.io.ByteArrayOutputStream()
+        assertFalse(writeProfile(null) { error("Should not open the destination") })
+        assertFalse(writeProfile("sample") { null })
+        assertTrue(writeProfile("sample") { file })
+        assertEquals("sample", file.toString("UTF-8"))
+    }
+
     @Test fun formats() {
         assertEquals("0 B", Format.bytes(0))
         assertEquals("999 B", Format.bytes(999))

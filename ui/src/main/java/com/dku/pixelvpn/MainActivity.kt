@@ -3,6 +3,7 @@ package com.dku.pixelvpn
 import android.app.StatusBarManager
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -11,6 +12,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.PersistableBundle
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
@@ -40,13 +42,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.dku.pixelvpn.Status.on
+import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.OutputStream
 
 private enum class Page { HOME, DETAILS, SETTINGS, APPS, LOG, VIBRATIONS, NETWORKS, PROFILE }
 
@@ -119,6 +125,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     val show: (String) -> Unit = messages::show
 
     val phase by Vpn.phase.collectAsStateWithLifecycle()
+    val server by Vpn.server.collectAsStateWithLifecycle()
     val check by Health.check.collectAsStateWithLifecycle()
     val live by Vpn.live.collectAsStateWithLifecycle()
     val error by Vpn.error.collectAsStateWithLifecycle()
@@ -221,18 +228,43 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     // ---- profile import and export ---------------------------------------------------------
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { readProfile(ctx, uri) } }
-            result.onSuccess { (config, problem) ->
-                if (problem != null) show(problem)
-                else { Vpn.replaceProfile(config!!); show("Profile imported. Tap to connect.") }
-            }.onFailure { show("That file isn't a WireGuard profile.") }
+            val config = try {
+                withContext(Dispatchers.IO) { readProfile(ctx, uri) }
+            } catch (_: BadConfigException) {
+                return@launch show("That file isn't a WireGuard profile.")
+            } catch (_: IllegalArgumentException) {
+                return@launch show("Choose a WireGuard profile up to 64 KB.")
+            } catch (_: IOException) {
+                return@launch show("Couldn't read the profile. Choose the file again.")
+            } catch (_: SecurityException) {
+                return@launch show("Couldn't access the file. Choose it again.")
+            }
+            config.profileProblem()?.let { return@launch show(it) }
+            try {
+                Vpn.replaceProfile(config)
+                show("Profile imported")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Vpn.note("Profile import failed: ${e.javaClass.simpleName}")
+                show("Couldn't save the profile on this phone.")
+            }
         }
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
-        if (uri != null) scope.launch(Dispatchers.IO) {
-            val text = ProfileStore.export(ctx) ?: return@launch
-            runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
-                .onSuccess { show("Profile saved") }.onFailure { show("Couldn't save the profile") }
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    writeProfile(ProfileStore.export(ctx)) { ctx.contentResolver.openOutputStream(uri) }
+                } catch (e: IOException) {
+                    Vpn.note("Profile export failed: ${e.javaClass.simpleName}")
+                    false
+                } catch (_: SecurityException) {
+                    Vpn.note("Profile export denied")
+                    false
+                }
+            }
+            show(if (saved) "Profile saved" else "Couldn't save the profile")
         }
     }
     fun withFingerprint(title: String, then: () -> Unit) {
@@ -265,7 +297,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     }
     val settings = SettingsState(
         allowLan, system,
-        Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString(), haptics,
+        server, haptics,
         remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
         trusted = trusted, wifiName = wifiName,
         wifiUnnamed = wifiName == null && connectedWifi,
@@ -343,7 +375,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                 Page.LOG -> {
                     val log by Vpn.log.collectAsStateWithLifecycle()
                     LogPage(log, ::back,
-                        onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("VPN log", log.joinToString("\n")))) } },
+                        onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(logClip(log))) } },
                         onClear = Vpn::clearLog)
                 }
             }
@@ -352,14 +384,23 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     }
 }
 
-/** Parses and checks a chosen file: the profile, or what is wrong with it. */
-private fun readProfile(ctx: android.content.Context, uri: Uri): Pair<Config?, String?> {
-    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(65_537) } ?: error("unreadable")
+private fun readProfile(ctx: android.content.Context, uri: Uri): Config {
+    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(65_537) } ?: throw IOException()
     require(bytes.size in 1..65_536)
-    val config = Config.parse(bytes.inputStream())
-    val problem = config.profileProblem()
-    return (if (problem == null) config else null) to problem
+    return Config.parse(bytes.inputStream())
 }
+
+internal fun writeProfile(text: String?, open: () -> OutputStream?): Boolean {
+    if (text == null) return false
+    val output = open() ?: return false
+    output.use { it.write(text.toByteArray()) }
+    return true
+}
+
+internal fun logClip(lines: List<String>): ClipData =
+    ClipData.newPlainText("VPN log", lines.joinToString("\n")).apply {
+        description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    }
 
 /** Apps with a launcher icon, Ukrainian ones suggested first. */
 private suspend fun launchableApps(ctx: android.content.Context): List<AppEntry> {

@@ -29,6 +29,12 @@ class InteractionTest : GalleryFixture() {
         assertEquals("VPN tile added", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED))
     }
 
+    @Test fun clipboardMarksConnectionLogsAsSensitive() {
+        val clip = logClip(listOf("Connected", "Public IP 192.0.2.1"))
+        check(clip.description.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true)
+        assertEquals("Connected\nPublic IP 192.0.2.1", clip.getItemAt(0).text)
+    }
+
     @Test fun widgetUsesTheRequestedStateBeforeVerification() {
         val context = compose.activity
         val host = FrameLayout(context)

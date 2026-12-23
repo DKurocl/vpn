@@ -66,8 +66,13 @@ object Vpn {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
+    private val _server = MutableStateFlow<String?>(null)
+    val server = _server.asStateFlow()
     @Volatile var profile: Config? = null
-        private set
+        private set(value) {
+            field = value
+            _server.value = value?.peers?.firstOrNull()?.endpoint?.orElse(null)?.toString()
+        }
     @Volatile private var upSince = 0L
     @Volatile private var stopping = false
     private var statsJob: Job? = null
