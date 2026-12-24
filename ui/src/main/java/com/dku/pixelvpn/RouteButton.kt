@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
+import com.dku.pixelvpn.Status.stopping
 import ua.olex.family.*
 import kotlin.math.roundToInt
 
@@ -50,14 +51,14 @@ internal fun RouteButton(
     opening: State<Float>?, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val action = if (retry) "Try again" else Status.action(kind)
     val verified = kind == Kind.PROTECTED
     val still = decorationOff
-    val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind == Kind.DISCONNECTING
+    val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind.stopping
     val glyph = when (kind) {
         Kind.PROTECTED -> Glyph.SHIELD
         Kind.PROBLEM -> Glyph.WARNING
-        Kind.PAUSED -> Glyph.PLAY_ARROW
+        Kind.PAUSED -> Glyph.POWER_SETTINGS_NEW
+        Kind.PAUSING -> Glyph.PAUSE
         Kind.SETUP -> Glyph.VPN_KEY
         Kind.CHECKING, Kind.CONNECTING, Kind.DISCONNECTING -> if (still) Glyph.SYNC else Glyph.SHIELD
         Kind.OFF -> if (retry) Glyph.REFRESH else Glyph.POWER_SETTINGS_NEW
@@ -99,7 +100,7 @@ internal fun RouteButton(
         kind == Kind.PAUSED -> cs.onSurfaceVariant
         else -> tone.accent
     }
-    val enabled = kind != Kind.DISCONNECTING
+    val enabled = !kind.stopping
     var pressed by remember { mutableStateOf(false) }
     val scale by pressScale(pressed && enabled, .93f)
     // Only transform the artwork. The button keeps its full hit area from the first frame.
@@ -111,6 +112,11 @@ internal fun RouteButton(
         val circle = (maxWidth - 104.dp).coerceIn(120.dp, 216.dp)
         val density = LocalDensity.current
         val large = density.fontScale > 1.3f
+        val action = when {
+            retry -> "Try again"
+            large && kind == Kind.PAUSED -> "Turn off"
+            else -> Status.action(kind)
+        }
         val margin = if (large) 13.dp else 20.dp
         val available = with(density) { (circle - margin * 2).toPx() * .78f }
         // Size for the longest in-session action so the label never shifts when the VPN connects.
@@ -179,7 +185,7 @@ internal fun RouteButton(
                     alpha = show
                 }
                 val connected = verified && (still || reachedCloud)
-                val phone = (busy && kind != Kind.DISCONNECTING) || verified
+                val phone = (busy && !kind.stopping) || verified
                 Box(disc.align(AbsoluteAlignment.BottomLeft).background(
                     if (phone) tone.paper else cs.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
                     Symbol(Glyph.SMARTPHONE, size = 22.dp, color = if (phone) tone.ink else cs.onSurfaceVariant)

@@ -45,7 +45,9 @@ object Notices {
         })
         val at = android.text.format.DateFormat.getTimeFormat(ctx).format(Date(until))
         val resume = PendingIntent.getBroadcast(
-            ctx, 12, Intent(ctx, PauseReceiver::class.java).setAction(PauseReceiver.ACTION_RESUME), PendingIntent.FLAG_IMMUTABLE,
+            ctx, 12, Intent(ctx, PauseReceiver::class.java).setAction(PauseReceiver.ACTION_RESUME)
+                .putExtra(PauseReceiver.EXTRA_UNTIL, until),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
         )
         val b = Notification.Builder(ctx, PAUSE_CHANNEL)
             .setSmallIcon(R.drawable.w_glyph_pause)
@@ -88,14 +90,16 @@ object Notices {
 /** Ends a pause: on time (alarm) or from "Resume now". */
 class PauseReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        val manualUntil = if (intent.action == ACTION_RESUME) intent.getLongExtra(EXTRA_UNTIL, 0L) else null
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { Vpn.resume(manual = intent.action == ACTION_RESUME) } finally { pending.finish() }
+            try { Vpn.resume(manualUntil) } finally { pending.finish() }
         }
     }
 
     companion object {
         const val ACTION_RESUME = "com.dku.pixelvpn.RESUME"
+        const val EXTRA_UNTIL = "until"
 
         private fun alarm(ctx: Context) = PendingIntent.getBroadcast(
             ctx, 13, Intent(ctx, PauseReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

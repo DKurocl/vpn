@@ -44,8 +44,16 @@ abstract class VpnFunctions : AppFunctionService() {
         val kind = Status.of(Vpn.phase.value, check.state)
         return VpnStatus(
             on = kind.on, protected = kind == Status.Kind.PROTECTED,
-            location = check.place ?: "", exitIp = check.exitIp ?: "",
-            summary = if (kind.on) describe(check) else "VPN is off.",
+            location = if (kind.on) check.place.orEmpty() else "",
+            exitIp = if (kind.on) check.exitIp.orEmpty() else "",
+            summary = when (kind) {
+                Status.Kind.PAUSED -> "VPN is paused."
+                Status.Kind.PAUSING -> "VPN is pausing."
+                Status.Kind.CONNECTING -> "VPN is connecting."
+                Status.Kind.DISCONNECTING -> "VPN is disconnecting."
+                Status.Kind.SETUP, Status.Kind.OFF -> "VPN is off."
+                else -> describe(check)
+            },
         )
     }
 

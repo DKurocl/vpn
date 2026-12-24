@@ -22,12 +22,13 @@ class NetworkRulesTest {
     }
 
     @Test fun onlyAnActivePauseCanBeResumedEarlyByHand() {
-        assertEquals(false, pauseCanEnd(0, 500, manual = true))
-        assertEquals(false, pauseCanEnd(0, 500, manual = false))
-        assertEquals(false, pauseCanEnd(900, 500, manual = false))
-        assertEquals(true, pauseCanEnd(900, 500, manual = true))
-        assertEquals(true, pauseCanEnd(500, 500, manual = false))
-        assertEquals(true, pauseCanEnd(500, 700, manual = false))
+        assertEquals(false, pauseCanEnd(0, 500, manualUntil = 900))
+        assertEquals(false, pauseCanEnd(0, 500, manualUntil = null))
+        assertEquals(false, pauseCanEnd(900, 500, manualUntil = null))
+        assertEquals(false, pauseCanEnd(900, 500, manualUntil = 600))
+        assertEquals(true, pauseCanEnd(900, 500, manualUntil = 900))
+        assertEquals(true, pauseCanEnd(500, 500, manualUntil = null))
+        assertEquals(true, pauseCanEnd(500, 700, manualUntil = null))
     }
 
     @Test fun offByHandStaysOffUnlessProtectingElsewhere() {

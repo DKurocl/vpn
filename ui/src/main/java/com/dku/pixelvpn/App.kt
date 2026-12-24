@@ -29,7 +29,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!Prefs.wantUp(ctx)) return
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { Vpn.restore() } finally { pending.finish() }
+            try { Vpn.restore(ctx) } finally { pending.finish() }
         }
     }
 }

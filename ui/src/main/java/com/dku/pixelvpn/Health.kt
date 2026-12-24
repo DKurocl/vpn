@@ -266,13 +266,14 @@ object Health {
 
 /** What the app shows as its one status: tunnel phase and the check together. Pure, unit-tested. */
 object Status {
-    enum class Kind { SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, DISCONNECTING, PAUSED }
+    enum class Kind { SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, DISCONNECTING, PAUSING, PAUSED }
 
     fun of(phase: Vpn.Phase, check: Health.State): Kind = when (phase) {
         Vpn.Phase.NO_PROFILE -> Kind.SETUP
         Vpn.Phase.OFF -> Kind.OFF
         Vpn.Phase.CONNECTING -> Kind.CONNECTING
         Vpn.Phase.DISCONNECTING -> Kind.DISCONNECTING
+        Vpn.Phase.PAUSING -> Kind.PAUSING
         Vpn.Phase.PAUSED -> Kind.PAUSED
         Vpn.Phase.ON -> when (check) {
             Health.State.PROTECTED -> Kind.PROTECTED
@@ -289,6 +290,7 @@ object Status {
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
         Kind.DISCONNECTING -> "Disconnecting…"
+        Kind.PAUSING -> "Pausing…"
         Kind.PAUSED -> "Paused"
     }
 
@@ -301,23 +303,30 @@ object Status {
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
         Kind.DISCONNECTING -> "Stopping"
+        Kind.PAUSING -> "Pausing"
         Kind.PAUSED -> "Paused"
     }
 
     val Kind.on get() = this == Kind.PROTECTED || this == Kind.CHECKING || this == Kind.PROBLEM
 
+    val Kind.stopping get() = this == Kind.DISCONNECTING || this == Kind.PAUSING
+
     /** The switch reflects the requested state. Only PROTECTED means the route was verified. */
     val Kind.switchOn get() = on || this == Kind.CONNECTING
 
     fun acceptsSwitch(k: Kind, requested: Boolean) =
-        k != Kind.SETUP && k != Kind.DISCONNECTING && requested != k.switchOn
+        k != Kind.SETUP && !k.stopping && requested != k.switchOn
+
+    // Home has a separate Resume button. A single switch on a widget can only resume.
+    fun switchAction(k: Kind) = if (k == Kind.PAUSED) "Resume now" else action(k)
 
     fun action(k: Kind) = when (k) {
         Kind.SETUP -> "Import profile"
         Kind.OFF -> "Connect"
-        Kind.PAUSED -> "Resume now"
+        Kind.PAUSED -> "Turn off VPN"
         Kind.CONNECTING -> "Cancel"
         Kind.DISCONNECTING -> "Stopping"
+        Kind.PAUSING -> "Pausing"
         Kind.PROTECTED, Kind.CHECKING, Kind.PROBLEM -> "Disconnect"
     }
 }

@@ -1,5 +1,7 @@
 package com.dku.pixelvpn
 
+import android.Manifest
+import android.app.NotificationManager
 import android.app.StatusBarManager
 import android.content.Intent
 import android.service.quicksettings.Tile
@@ -11,8 +13,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import com.dku.pixelvpn.Status.stopping
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import ua.olex.family.FamilyTheme
 
@@ -50,6 +55,36 @@ class InteractionTest : GalleryFixture() {
         assertEquals("Connected\nPublic IP 192.0.2.1", clip.getItemAt(0).text)
     }
 
+    @Test fun restoreRebuildsOnlyTheCurrentPauseAction() {
+        val ctx = compose.activity
+        shadowOf(ctx.application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        fun action() = shadowOf(manager.activeNotifications.single().notification.actions.single().actionIntent)
+        val until = System.currentTimeMillis() + 300_000L
+        Notices.showPause(ctx, until - 60_000)
+        val previous = action()
+        Prefs.setPause(ctx, until, wantUp = true)
+        runBlocking { Vpn.restore(ctx.applicationContext) }
+        check(previous.isCanceled)
+        val intent = action().savedIntent
+        assertEquals(PauseReceiver.ACTION_RESUME, intent.action)
+        assertEquals(until, intent.getLongExtra(PauseReceiver.EXTRA_UNTIL, 0L))
+        Notices.hidePause(ctx)
+        Prefs.setPause(ctx, 0L, wantUp = false)
+        runBlocking { Vpn.restore(ctx.applicationContext) }
+        check(manager.activeNotifications.isEmpty())
+    }
+
+    @Test fun turningOffClearsBothTheDeadlineAndBootRestore() {
+        val ctx = compose.activity
+        Prefs.setPause(ctx, NOW + 300_000, wantUp = true)
+        assertEquals(NOW + 300_000, Prefs.pauseUntil(ctx))
+        assertEquals(true, Prefs.wantUp(ctx))
+        Prefs.setPause(ctx, 0L, wantUp = false)
+        assertEquals(0L, Prefs.pauseUntil(ctx))
+        assertEquals(false, Prefs.wantUp(ctx))
+    }
+
     @Test fun widgetUsesTheRequestedStateBeforeVerification() {
         val context = compose.activity
         val host = FrameLayout(context)
@@ -58,10 +93,10 @@ class InteractionTest : GalleryFixture() {
             val view = Widgets.build(context, R.layout.widget_wide, HomeState(kind), null).apply(context, host)
             val button = view.findViewById<CheckBox>(R.id.w_button)
             assertEquals(kind in checked, button.isChecked)
-            assertEquals(kind != Status.Kind.DISCONNECTING, button.isEnabled)
+            assertEquals(!kind.stopping, button.isEnabled)
             assertEquals(button.isChecked, tileState(kind) == Tile.STATE_ACTIVE)
             assertEquals(button.isEnabled, tileState(kind) != Tile.STATE_UNAVAILABLE)
-            check(button.contentDescription.contains(Status.action(kind)))
+            check(button.contentDescription.contains(if (kind == Status.Kind.PAUSED) "Resume now" else Status.action(kind)))
         }
     }
 
@@ -109,13 +144,26 @@ class InteractionTest : GalleryFixture() {
             compose.onNodeWithText("App exclusions"),
         ).map { it.fetchSemanticsNode().boundsInRoot }
         val initial = bounds()
-        for (phase in listOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PAUSED)) {
+        var pauseBounds: androidx.compose.ui.geometry.Rect? = null
+        for (phase in listOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PAUSING, Status.Kind.PAUSED)) {
             compose.runOnIdle { kind = phase }
             compose.mainClock.advanceTimeBy(1200)
             compose.waitForIdle()
             assertEquals(phase.name, initial, bounds())
-            if (phase == Status.Kind.PROTECTED) {
-                compose.onNodeWithContentDescription("Pause VPN").assertHasClickAction()
+            when (phase) {
+                Status.Kind.PROTECTED -> {
+                    pauseBounds = compose.onNodeWithText("Pause").assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                }
+                Status.Kind.PAUSING -> {
+                    compose.onNodeWithTag("vpn-control").assertIsNotEnabled()
+                    compose.onNodeWithText("Pausing…").assertExists()
+                    compose.onNodeWithText("Disconnecting…").assertDoesNotExist()
+                    assertEquals(pauseBounds, compose.onNodeWithText("Pause").assertIsNotEnabled().fetchSemanticsNode().boundsInRoot)
+                }
+                Status.Kind.PAUSED -> {
+                    assertEquals(pauseBounds, compose.onNodeWithText("Resume").assertIsEnabled().fetchSemanticsNode().boundsInRoot)
+                }
+                else -> Unit
             }
         }
     }
@@ -142,8 +190,63 @@ class InteractionTest : GalleryFixture() {
                     onUseVpn = { command = it })
             }
         }
-        compose.onNodeWithText("Turn off VPN").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Turn off VPN").performClick()
         compose.runOnIdle { assertEquals(false, command) }
+    }
+
+    @Test fun pauseAndPowerUseIndependentTargets() {
+        var state by mutableStateOf(Status.Kind.PROTECTED)
+        val commands = mutableListOf<Boolean>()
+        var duration = 0
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(state, protectedCheck, live, now = NOW, pauseUntil = NOW + duration * 60_000L),
+                    onDetails = { error("Pause must not open usage") },
+                    onPause = { duration = it; state = Status.Kind.PAUSED },
+                    onUseVpn = { commands += it; state = if (it) Status.Kind.PROTECTED else Status.Kind.OFF })
+            }
+        }
+        val control = compose.onNodeWithTag("vpn-control")
+        val pause = compose.onNodeWithTag("vpn-pause")
+        val target = pause.fetchSemanticsNode().boundsInRoot
+        for ((label, minutes) in listOf("5 minutes" to 5, "15 minutes" to 15, "1 hour" to 60)) {
+            control.assertTextEquals("Disconnect")
+            pause.assertTextEquals("Pause").performTouchInput { click(center) }
+            compose.onNodeWithText(label).performClick()
+            compose.runOnIdle { assertEquals(minutes, duration) }
+            control.assertTextEquals("Turn off VPN")
+            assertEquals(target, pause.assertTextEquals("Resume").fetchSemanticsNode().boundsInRoot)
+            if (minutes == 60) control.performTouchInput { click(center) }
+            else pause.performTouchInput { click(center) }
+        }
+        control.assertTextEquals("Connect")
+        pause.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(true, true, false), commands) }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun compactPauseAndResumeShareOneIconTarget() = checkPauseTarget()
+
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi", fontScale = 2f)
+    fun largeTextKeepsTheResumeTargetInPlace() = checkPauseTarget()
+
+    private fun checkPauseTarget() {
+        var paused by mutableStateOf(false)
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(if (paused) Status.Kind.PAUSED else Status.Kind.PROTECTED,
+                    protectedCheck, live, now = NOW, pauseUntil = NOW + 300_000),
+                    onPause = { paused = true }, onUseVpn = { check(it); paused = false })
+            }
+        }
+        val pause = compose.onNodeWithContentDescription("Pause VPN")
+        val target = pause.assertWidthIsEqualTo(48.dp).fetchSemanticsNode().boundsInRoot
+        pause.performClick()
+        compose.onNodeWithText("5 minutes").performClick()
+        val resume = compose.onNodeWithContentDescription("Resume VPN")
+        assertEquals(target, resume.fetchSemanticsNode().boundsInRoot)
+        resume.performClick()
+        pause.assertIsDisplayed()
     }
 
     @Test fun rapidChangesKeepTheControlAndAnnounceTheCurrentStatus() {
@@ -240,10 +343,11 @@ class InteractionTest : GalleryFixture() {
                     onPause = { minutes = it }, onUseVpn = { if (it) minutes = 0 })
             }
         }
-        compose.onNodeWithText("Pause VPN").performClick()
+        compose.onNodeWithText("Pause").performClick()
         compose.onNodeWithText("15 minutes").performClick()
         compose.onNodeWithContentDescription("15:00").assertExists()
-        compose.onNodeWithTag("vpn-control").assertTextEquals("Resume now").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Turn off VPN")
+        compose.onNodeWithText("Resume").performClick()
         compose.onNodeWithText("Protected").assertExists()
     }
 

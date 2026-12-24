@@ -8,7 +8,7 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 
 - **Connection.** The route from phone to server runs through the central shield. A dotted line
   becomes solid and the shield gains a check when the exit IP is verified. Tap the central button
-  to connect, disconnect or resume. Pull down to check again. App exclusions and network
+  to connect or turn off VPN. Pull down to check again. App exclusions and network
   rules open from Home. The ring and route appear on launch and return from the background.
   Battery Saver and the system animation setting can disable this motion.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
@@ -19,7 +19,7 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
   remove saved exclusions for apps that no longer appear in the launcher.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
 - **Pause.** 5, 15 or 60 minutes, counting down in the status bar (Live Update), back on by itself.
-  Choose Turn off VPN during a pause to cancel automatic resume. On hotel and station Wi-Fi the app
+  Pause and Resume share the same button. The central power button cancels automatic resume. On hotel and station Wi-Fi the app
   detects the sign-in page and offers "Pause to sign in".
 - **Blocked ports.** When a network blocks WireGuard's port, the app tries UDP 443, then 53, and
   remembers what got through. One-time server setup: `server/alt-ports.sh` (see the script header).

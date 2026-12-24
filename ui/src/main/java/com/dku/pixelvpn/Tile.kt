@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.dku.pixelvpn.Status.stopping
 import com.dku.pixelvpn.Status.switchOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,7 @@ import kotlinx.coroutines.launch
 
 /** Only animate a visible change. Reopening the shade starts on the final icon. */
 internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean): Int = when (kind) {
-    Status.Kind.PAUSED -> R.drawable.w_glyph_pause
+    Status.Kind.PAUSING, Status.Kind.PAUSED -> R.drawable.w_glyph_pause
     Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
     Status.Kind.PROTECTED -> if (motion && previous != null && previous != kind) R.drawable.ic_tile_on
         else R.drawable.ic_tile_on_still
@@ -27,7 +28,7 @@ internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean
 }
 
 internal fun tileState(kind: Status.Kind) = when {
-    kind == Status.Kind.DISCONNECTING -> Tile.STATE_UNAVAILABLE
+    kind.stopping -> Tile.STATE_UNAVAILABLE
     kind.switchOn -> Tile.STATE_ACTIVE
     else -> Tile.STATE_INACTIVE
 }
@@ -71,7 +72,7 @@ class VpnTileService : TileService() {
 
     override fun onClick() {
         val kind = shown ?: Status.of(Vpn.phase.value, Health.check.value.state)
-        if (kind == Status.Kind.DISCONNECTING) return
+        if (kind.stopping) return
         val needsApp = kind == Status.Kind.SETUP || Vpn.permissionIntent(this) != null
         if (needsApp) {
             val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

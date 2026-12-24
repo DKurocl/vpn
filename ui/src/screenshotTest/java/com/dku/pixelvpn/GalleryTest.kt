@@ -27,7 +27,7 @@ class GalleryTest : GalleryFixture() {
         val apps = listOf(AppEntry("com.ftband.mono", "monobank", null),
             AppEntry("org.telegram.messenger", "Telegram", null))
         val pages = listOf("session", "connection", "usage", "settings", "networks", "profile",
-            "apps", "vibrations", "diagnostics", "setup", "off", "trusted", "checking", "paused", "problem", "portal")
+            "apps", "vibrations", "diagnostics", "setup", "off", "trusted", "checking", "pausing", "paused", "problem", "portal")
         var current by mutableStateOf(pages.first())
         compose.setContent {
             FamilyTheme {
@@ -46,6 +46,7 @@ class GalleryTest : GalleryFixture() {
                         "off" -> HomeScreen(state.copy(kind = Status.Kind.OFF, live = null))
                         "trusted" -> HomeScreen(state.copy(kind = Status.Kind.OFF, live = null, offByRule = true))
                         "checking" -> HomeScreen(state.copy(kind = Status.Kind.CHECKING, check = Health.Check(Health.State.CHECKING)))
+                        "pausing" -> HomeScreen(state.copy(kind = Status.Kind.PAUSING))
                         "paused" -> HomeScreen(state.copy(kind = Status.Kind.PAUSED, live = null, pauseUntil = NOW + 300_000))
                         "problem", "portal" -> HomeScreen(state.copy(kind = Status.Kind.PROBLEM,
                             check = Health.Check(Health.State.PROBLEM, portal = current == "portal", message = "DNS didn't respond.")))

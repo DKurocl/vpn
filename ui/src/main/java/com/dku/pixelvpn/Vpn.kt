@@ -41,7 +41,7 @@ import java.util.Date
  */
 @SuppressLint("StaticFieldLeak") // only the application context is kept
 object Vpn {
-    enum class Phase { NO_PROFILE, OFF, CONNECTING, ON, DISCONNECTING, PAUSED }
+    enum class Phase { NO_PROFILE, OFF, CONNECTING, ON, DISCONNECTING, PAUSING, PAUSED }
 
     /** Counters while the tunnel is up. Rates are per second over the last reading. */
     data class Live(
@@ -98,7 +98,7 @@ object Vpn {
         app = ctx.applicationContext
         // Android's Always-on VPN (and its boot start) arrives here.
         GoBackend.setAlwaysOnCallback {
-            scope.launch { restore(alwaysOn = true) }
+            scope.launch { restore(app, alwaysOn = true) }
         }
         profile = ProfileStore.load(app)
         val paused = Prefs.pauseUntil(app)
@@ -147,10 +147,16 @@ object Vpn {
     }
 
     // Automatic requests must not cancel a pause that began while waiting for the lock.
-    suspend fun restore(alwaysOn: Boolean = false) = lock.withLock {
-        if (!alwaysOn && !Prefs.wantUp(app)) return@withLock
-        if (Prefs.pauseUntil(app) > System.currentTimeMillis() || permissionIntent(app) != null) return@withLock
-        if (!changeState(true, trustedWifi = false)) Notices.dropped(app, _error.value ?: "Couldn't reconnect.")
+    suspend fun restore(ctx: Context, alwaysOn: Boolean = false) = lock.withLock {
+        if (!alwaysOn && !Prefs.wantUp(ctx)) return@withLock
+        val until = Prefs.pauseUntil(ctx)
+        if (until > System.currentTimeMillis()) {
+            // Rebuild the countdown and its action after reboot or package replacement.
+            if (!alwaysOn) Notices.showPause(ctx, until)
+            return@withLock
+        }
+        if (permissionIntent(ctx) != null) return@withLock
+        if (!changeState(true, trustedWifi = false)) Notices.dropped(ctx, _error.value ?: "Couldn't reconnect.")
     }
 
     suspend fun applyNetworkRules() = lock.withLock {
@@ -172,7 +178,7 @@ object Vpn {
                     _error.value = it
                     return@withContext false
                 }
-                endPause()
+                if (Prefs.pauseUntil(app) != 0L) endPause(wantUp = true)
                 _phase.value = Phase.CONNECTING
                 _error.value = null
                 try {
@@ -192,7 +198,12 @@ object Vpn {
                     false
                 }
             } else {
-                if (_phase.value == Phase.PAUSED) { endPause(); Prefs.setWantUp(app, false); _phase.value = Phase.OFF; return@withContext true }
+                if (_phase.value == Phase.PAUSED) {
+                    endPause(wantUp = false)
+                    _phase.value = Phase.OFF
+                    note("Turned off during pause")
+                    return@withContext true
+                }
                 if (_phase.value != Phase.ON && _phase.value != Phase.CONNECTING) return@withContext true
                 if (!stopTunnel()) return@withContext false
                 Prefs.setOffByRule(app, trustedWifi)
@@ -205,8 +216,8 @@ object Vpn {
         }
 
     /** Publish Off or Paused only after WireGuard confirms that the tunnel is down. */
-    private fun stopTunnel(): Boolean {
-        _phase.value = Phase.DISCONNECTING
+    private fun stopTunnel(pausing: Boolean = false): Boolean {
+        _phase.value = if (pausing) Phase.PAUSING else Phase.DISCONNECTING
         stopping = true
         val down = try {
             backend.setState(tunnel, Tunnel.State.DOWN, null) == Tunnel.State.DOWN
@@ -232,10 +243,9 @@ object Vpn {
     suspend fun pause(minutes: Int) = lock.withLock {
         withContext(Dispatchers.IO) {
             if (_phase.value != Phase.ON) return@withContext
+            if (!stopTunnel(pausing = true)) return@withContext
             val until = System.currentTimeMillis() + minutes * 60_000L
-            if (!stopTunnel()) return@withContext
-            Prefs.setPauseUntil(app, until)
-            Prefs.setWantUp(app, true)
+            Prefs.setPause(app, until, wantUp = true)
             PauseReceiver.schedule(app, until)
             Notices.showPause(app, until)
             _phase.value = Phase.PAUSED
@@ -245,23 +255,23 @@ object Vpn {
     }
 
     /** The pause ended (on time, or "Resume now"). */
-    suspend fun resume(manual: Boolean) = lock.withLock {
-        if (!pauseCanEnd(Prefs.pauseUntil(app), System.currentTimeMillis(), manual)) return@withLock
-        endPause()
-        if (_phase.value == Phase.PAUSED) _phase.value = Phase.OFF
+    suspend fun resume(manualUntil: Long?) = lock.withLock {
+        if (!pauseCanEnd(Prefs.pauseUntil(app), System.currentTimeMillis(), manualUntil)) return@withLock
         if (permissionIntent(app) != null) {
-            Prefs.setWantUp(app, false)
+            endPause(wantUp = false)
+            _phase.value = Phase.OFF
             val message = "Allow VPN access to resume the connection."
             _error.value = message
             Notices.dropped(app, message)
         } else if (!changeState(true, trustedWifi = false)) {
+            endPause(wantUp = false)
+            _phase.value = Phase.OFF
             Notices.dropped(app, _error.value ?: "Couldn't reconnect after the pause.")
         }
     }
 
-    private fun endPause() {
-        if (Prefs.pauseUntil(app) == 0L) return
-        Prefs.setPauseUntil(app, 0L)
+    private fun endPause(wantUp: Boolean) {
+        Prefs.setPause(app, 0L, wantUp)
         PauseReceiver.cancel(app)
         Notices.hidePause(app)
     }
@@ -479,8 +489,9 @@ object Vpn {
     }
 }
 
-/** A delayed alarm must not resume a cancelled or newer pause. */
-internal fun pauseCanEnd(until: Long, now: Long, manual: Boolean) = until > 0 && (manual || now >= until)
+/** Alarms wait for the current deadline. A notification belongs only to the pause that created it. */
+internal fun pauseCanEnd(until: Long, now: Long, manualUntil: Long?) =
+    until > 0 && (if (manualUntil == null) now >= until else manualUntil == until)
 
 /** Wake a background sampler as soon as a screen needs live counters. */
 internal class Sampling {

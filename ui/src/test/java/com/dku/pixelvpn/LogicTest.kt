@@ -192,6 +192,8 @@ class LogicTest {
     }
 
     @Test fun delayedSwitchRequestsRespectTheCurrentState() {
+        assertFalse(Status.acceptsSwitch(Status.Kind.PAUSING, true))
+        assertFalse(Status.acceptsSwitch(Status.Kind.PAUSING, false))
         assertFalse(Status.acceptsSwitch(Status.Kind.PAUSED, false))
         assertTrue(Status.acceptsSwitch(Status.Kind.PAUSED, true))
         assertTrue(Status.acceptsSwitch(Status.Kind.CONNECTING, false))

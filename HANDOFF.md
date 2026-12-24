@@ -40,7 +40,9 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   stay interactive throughout. Battery Saver and disabled animations skip the entrance.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
-  check only when the route is verified. A pause keeps the timed resume until you tap Turn off VPN.
+  check only when the route is verified. The central control turns VPN off even during
+  a timed pause. Pause and Resume stay together in the summary. The tile and widget resume in one tap.
+  A delayed notification action must match the current pause deadline.
 - `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
   controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
   from a secure, locked shade requests unlock. The switch represents the requested state

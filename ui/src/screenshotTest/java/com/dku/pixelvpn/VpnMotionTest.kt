@@ -85,9 +85,12 @@ class VpnMotionTest : GalleryFixture() {
         compose.onNodeWithContentDescription("Back").performClick()
         record(30)
         compose.onNodeWithText("Protected").assertExists()
+        compose.runOnIdle { kind = Kind.PAUSING }
+        record(5)
+        compose.onNodeWithText("Pausing…").assertExists()
         compose.runOnIdle { kind = Kind.PAUSED }
-        record(32)
-        compose.onNodeWithText("Resume now").assertExists()
+        record(27)
+        compose.onNodeWithText("Resume").assertExists()
         compose.onNodeWithText("Data usage").performClick()
         record(26)
         val chart = compose.onNodeWithContentDescription("Daily traffic")
@@ -103,6 +106,13 @@ class VpnMotionTest : GalleryFixture() {
         check(chart.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == 0f)
         compose.onNodeWithContentDescription("Back").performClick()
         record(24)
-        compose.onNodeWithText("Resume now").assertExists()
+        compose.onNodeWithText("Resume").performClick()
+        record(12)
+        compose.onNodeWithText("Cancel").assertExists()
+        compose.runOnIdle { kind = Kind.CHECKING }
+        record(15)
+        compose.runOnIdle { kind = Kind.PROTECTED }
+        record(28)
+        compose.onNodeWithText("Pause").assertExists()
     }
 }

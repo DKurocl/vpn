@@ -175,7 +175,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
             Status.Kind.PROTECTED -> if (!sealed) { sealed = true; Haptics.cue(ctx, Haptics.Cue.PROTECTED) }
             Status.Kind.PROBLEM -> Haptics.cue(ctx, Haptics.Cue.REJECT)
             Status.Kind.PAUSED -> Haptics.cue(ctx, Haptics.Cue.PAUSED)
-            Status.Kind.OFF -> if (lastKind.on || lastKind == Status.Kind.DISCONNECTING) Haptics.cue(ctx, Haptics.Cue.OFF)
+            Status.Kind.OFF -> if (lastKind.on || lastKind == Status.Kind.DISCONNECTING || lastKind == Status.Kind.PAUSED) Haptics.cue(ctx, Haptics.Cue.OFF)
             else -> {}
         }
         lastKind = kind
@@ -286,7 +286,8 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     var haptics by remember { mutableStateOf(Prefs.haptics(ctx)) }
     val clipboard = LocalClipboard.current
 
-    val home = HomeState(kind, check, live, month, error, now, Prefs.pauseUntil(ctx), days,
+    val pauseUntil = remember(phase) { if (phase == Vpn.Phase.PAUSED) Prefs.pauseUntil(ctx) else 0L }
+    val home = HomeState(kind, check, live, month, error, now, pauseUntil, days,
         remember(phase, check) { Prefs.port(ctx) }, bypass.size, allowLan, trusted.size, protectElsewhere,
         offByRule = phase == Vpn.Phase.OFF && trusted.isNotEmpty() && Prefs.offByRule(ctx))
     var connectedWifi by remember { mutableStateOf(false) }

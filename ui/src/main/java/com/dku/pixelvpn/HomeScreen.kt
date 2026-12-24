@@ -20,7 +20,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dku.pixelvpn.Status.Kind
 import com.dku.pixelvpn.Status.on
-import com.dku.pixelvpn.Status.switchOn
 import ua.olex.family.*
 import ua.olex.family.Status as Tone
 
@@ -80,8 +79,9 @@ fun HomeScreen(
                 RouteButton(s.kind, tone, headline, retry = failure != null, opening = opening) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
-                        Kind.DISCONNECTING -> Unit
-                        else -> onUseVpn(!s.kind.switchOn)
+                        Kind.OFF -> onUseVpn(true)
+                        Kind.DISCONNECTING, Kind.PAUSING -> Unit
+                        Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED, Kind.PROBLEM, Kind.PAUSED -> onUseVpn(false)
                     }
                 }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
@@ -110,7 +110,7 @@ fun HomeScreen(
                 }
             }
             if (s.kind == Kind.SETUP) ProfileHelp()
-            else ConnectionSummary(s, onDetails, onPause) { onUseVpn(false) }
+            else ConnectionSummary(s, onDetails, onPause) { onUseVpn(true) }
         }
         if (s.kind != Kind.SETUP) {
             FamilyGroup(null, listOf(
@@ -142,7 +142,7 @@ private fun ProfileHelp() {
 }
 
 @Composable
-private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) -> Unit, stop: () -> Unit) {
+private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) -> Unit, resume: () -> Unit) {
     val active = s.kind.on
     val cs = MaterialTheme.colorScheme
     val live = s.live.takeIf { active }
@@ -151,12 +151,11 @@ private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) ->
         shape = RoundedCornerShape(UiTokens.outerCorner), color = Surfaces.card) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.align(Alignment.CenterVertically).heightIn(min = 52.dp),
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).heightIn(min = 52.dp),
                     verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (active) "Connection details" else "Data usage", Modifier.weight(1f, fill = false),
+                        Text(if (active) "Connection" else "Data usage", Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMediumEmphasized)
                         Symbol(Glyph.CHEVRON_RIGHT, size = 20.dp, color = cs.onSurfaceVariant)
                     }
@@ -169,9 +168,8 @@ private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) ->
                         }
                     }
                 }
-                when {
-                    s.kind == Kind.PAUSED -> FamilyButton("Turn off VPN", stop, kind = ButtonKind.TEXT)
-                    active && s.kind != Kind.PROBLEM -> PauseButton(pause)
+                if ((active && !s.check.portal) || s.kind == Kind.PAUSED || s.kind == Kind.PAUSING) {
+                    PauseButton(s.kind, pause, resume)
                 }
             }
             val values = if (active) listOf(
@@ -207,7 +205,7 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
     Kind.SETUP -> "Choose a WireGuard .conf file. Your profile stays encrypted on this phone."
     Kind.OFF -> if (s.offByRule) "VPN turned off on trusted Wi-Fi" else "Connect to your WireGuard server"
     Kind.CONNECTING -> "Reaching your WireGuard server"
-    Kind.DISCONNECTING -> "Closing the tunnel"
+    Kind.DISCONNECTING, Kind.PAUSING -> "Closing the tunnel"
     Kind.CHECKING -> "Verifying your public IP and DNS"
     Kind.PROTECTED -> listOfNotNull(s.check.place, s.check.transport).joinToString(" · ").ifEmpty { "Server IP verified" }
     Kind.PROBLEM -> if (s.check.portal) "Pause for 5 minutes to open the sign-in page. VPN resumes automatically."
@@ -216,14 +214,24 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
 }
 
 @Composable
-private fun PauseButton(onPause: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
+private fun PauseButton(kind: Kind, onPause: (Int) -> Unit, onResume: () -> Unit) {
+    val paused = kind == Kind.PAUSED
+    val pausing = kind == Kind.PAUSING
+    var open by remember(paused, pausing) { mutableStateOf(false) }
+    val glyph = if (paused) Glyph.PLAY_ARROW else Glyph.PAUSE
+    val label = if (paused) "Resume" else "Pause"
+    val click: () -> Unit = { if (paused) onResume() else open = true }
+    // Keep the same target at the trailing edge, including when the summary changes to usage.
+    BoxWithConstraints {
         val scale = LocalDensity.current.fontScale
-        if (scale <= 1.3f && LocalWindowInfo.current.containerDpSize.width < 400.dp * scale) {
-            HeaderAction(Glyph.PAUSE, "Pause VPN", { open = true }, filled = true)
+        val size = 128.dp * scale.coerceAtLeast(1f)
+        if (maxWidth >= size + 140.dp * scale) {
+            FamilyButton(label, click, Modifier.width(size).testTag("vpn-pause"),
+                kind = if (paused) ButtonKind.PRIMARY else ButtonKind.TONAL, glyph = glyph, enabled = !pausing)
+        } else if (pausing) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { EntryIcon(Glyph.PAUSE) }
         } else {
-            FamilyButton("Pause VPN", { open = true }, glyph = Glyph.PAUSE)
+            HeaderAction(glyph, "$label VPN", click, filled = true)
         }
         FamilyMenu(open, { open = false }, listOf("5 minutes", "15 minutes", "1 hour")) { index ->
             open = false
