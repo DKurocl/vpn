@@ -7,12 +7,14 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.dku.pixelvpn.Status.stopping
+import com.dku.pixelvpn.Status.busy
 import com.dku.pixelvpn.Status.switchOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -28,7 +30,7 @@ internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean
 }
 
 internal fun tileState(kind: Status.Kind) = when {
-    kind.stopping -> Tile.STATE_UNAVAILABLE
+    kind.busy -> Tile.STATE_UNAVAILABLE
     kind.switchOn -> Tile.STATE_ACTIVE
     else -> Tile.STATE_INACTIVE
 }
@@ -40,7 +42,23 @@ class VpnTileService : TileService() {
     /** The state the tile last showed while the shade is open; null right after it opens. */
     private var shown: Status.Kind? = null
 
+    companion object {
+        private val _added = MutableStateFlow<Boolean?>(null)
+        val added = _added.asStateFlow()
+
+        fun recordTile(ctx: android.content.Context, present: Boolean) {
+            if (_added.value == present) return
+            Prefs.setTileAdded(ctx, present)
+            _added.value = present
+        }
+    }
+
+    override fun onTileAdded() = recordTile(this, true)
+    override fun onTileRemoved() = recordTile(this, false)
+
     override fun onStartListening() {
+        recordTile(this, true)
+        Health.refreshIfNeeded()
         shown = null
         job?.cancel()
         job = scope.launch { combine(Vpn.phase, Health.check) { p, c -> p to c }.collect { (p, c) -> render(p, c) } }
@@ -72,7 +90,7 @@ class VpnTileService : TileService() {
 
     override fun onClick() {
         val kind = shown ?: Status.of(Vpn.phase.value, Health.check.value.state)
-        if (kind.stopping) return
+        if (kind.busy) return
         val needsApp = kind == Status.Kind.SETUP || Vpn.permissionIntent(this) != null
         if (needsApp) {
             val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

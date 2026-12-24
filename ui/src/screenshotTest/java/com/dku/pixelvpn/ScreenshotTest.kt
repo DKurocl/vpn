@@ -52,7 +52,8 @@ abstract class GalleryFixture {
     }
 
     protected val protectedCheck = Health.Check(
-        Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Reachable via VPN", 31, at = NOW,
+        Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Observed exit · 2001:db8::21", 31, at = NOW,
+        dnsConfig = "Servers match profile", ipv6Route = true,
     )
     protected val live = Vpn.Live(
         rxRate = 2_400_000, txRate = 180_000, rx = 812_000_000, tx = 44_000_000, since = NOW - 5_420_000, handshakeAt = NOW - 41_000,
@@ -89,7 +90,7 @@ class ScreenshotTest : GalleryFixture() {
     @Test fun connecting() = shoot("home-connecting") { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
     @Test fun narrowApps() = shoot("apps-narrow") {
-        AppsPage(listOf(AppEntry("org.telegram.messenger", "Telegram", null)), emptySet(), {}, { _, _ -> })
+        AppsPage(listOf(AppEntry("org.telegram.messenger", "Telegram", null)), emptySet(), {}, onChange = {})
     }
     @Test fun usage() = shoot("usage") {
         DetailsPage(HomeState(Status.Kind.OFF, monthBytes = 48_300_000_000, now = NOW, days = days), {}, {})
@@ -99,6 +100,23 @@ class ScreenshotTest : GalleryFixture() {
     }
     @Test fun problem() = shoot("home-problem") {
         HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Mobile data", message = "The IP check didn't answer."), live, 48_300_000_000, now = NOW))
+    }
+    @Test fun rechecking() = shoot("home-rechecking") {
+        HomeScreen(HomeState(Status.Kind.CHECKING, protectedCheck.checking(), live, now = NOW))
+    }
+    @Test fun noProfileDns() = shoot("details-no-dns") {
+        val route = Health.checkLink(protectedCheck, emptySet(), Health.Link(emptySet(), false, true))
+        DetailsPage(HomeState(Status.Kind.PROBLEM, route, now = NOW), {}, {})
+    }
+    @Test fun oldVerification() = shoot("home-stale") {
+        HomeScreen(HomeState(Status.Kind.STALE, Health.Check(Health.State.STALE), live, now = NOW))
+    }
+    @Test fun profileRecovery() = shoot("home-recovery") {
+        HomeScreen(HomeState(Status.Kind.SETUP, unreadableProfile = true))
+    }
+    @Test fun unexpectedExit() = shoot("home-unexpected-exit") {
+        HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, exitIp = "192.0.2.2",
+            message = "The public IP (192.0.2.2) differs from your server address."), live, now = NOW))
     }
     @Test fun error() = shoot("home-error") {
         HomeScreen(HomeState(Status.Kind.OFF, monthBytes = 1_000_000, error = "Android couldn't start the VPN. Another VPN app may be active.", now = NOW))
@@ -135,7 +153,7 @@ class ScreenshotTest : GalleryFixture() {
                 AppEntry("com.google.android.youtube", "YouTube", null),
                 AppEntry("org.telegram.messenger", "Telegram", null),
             ),
-            setOf("com.ftband.mono"), {}, { _, _ -> },
+            setOf("com.ftband.mono"), {}, onChange = {},
         )
     }
     @Test fun log() = shoot("page-log") {

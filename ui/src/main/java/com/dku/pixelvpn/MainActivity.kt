@@ -129,10 +129,15 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     val show: (String) -> Unit = messages::show
 
     val phase by Vpn.phase.collectAsStateWithLifecycle()
+    if (phase == Vpn.Phase.LOADING) {
+        PageScaffold("VPN", null) { }
+        return
+    }
     val server by Vpn.server.collectAsStateWithLifecycle()
     val check by Health.check.collectAsStateWithLifecycle()
     val live by Vpn.live.collectAsStateWithLifecycle()
     val error by Vpn.error.collectAsStateWithLifecycle()
+    val fallbackPort by Vpn.fallbackPort.collectAsStateWithLifecycle()
     val kind = Status.of(phase, check.state)
 
     // Keep the full path so Back restores the parent after activity recreation.
@@ -146,7 +151,10 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
         if (!showsRates) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val connected = phase == Vpn.Phase.ON
-            if (connected) Vpn.watch()
+            if (connected) {
+                Health.refreshIfNeeded()
+                Vpn.watch()
+            }
             try {
                 while (true) {
                     now = System.currentTimeMillis()
@@ -194,13 +202,14 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     }
     // Notifications only say something when it matters (pause countdown, VPN went off); ask once.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    // Network rules use the current Wi-Fi name only with precise location access.
+    // A name-only rule stays inactive until the owner confirms a specific access point.
     var trusted by remember { mutableStateOf(Prefs.trustedWifi(ctx)) }
+    var legacy by remember { mutableStateOf(Prefs.legacyWifi(ctx)) }
     var protectElsewhere by remember { mutableStateOf(Prefs.protectElsewhere(ctx)) }
-    var wifiName by remember { mutableStateOf<String?>(null) }
+    var point by remember { mutableStateOf<WifiPoint?>(null) }
     val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        wifiName = NetworkRules.ssid(ctx)
-        if (wifiName == null) show("Check that location is on and precise location is allowed.")
+        point = NetworkRules.currentPoint(ctx)
+        if (point == null) show("Check that location is on and precise location is allowed.")
     }
     fun rulesChanged() {
         NetworkRules.register(ctx)
@@ -245,8 +254,8 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
             }
             config.profileProblem()?.let { return@launch show(it) }
             try {
-                Vpn.replaceProfile(config)
-                show("Profile imported")
+                if (Vpn.replaceProfile(config)) show("Profile imported")
+                else show("Couldn't apply this profile. The saved profile is unchanged.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -281,31 +290,39 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     }
 
     // ---- settings ------------------------------------------------------------------------------
-    var allowLan by remember { mutableStateOf(Prefs.allowLan(ctx)) }
-    var bypass by remember { mutableStateOf(Prefs.bypass(ctx)) }
+    val routing by Vpn.routing.collectAsStateWithLifecycle()
+    val unreadableProfile = phase == Vpn.Phase.NO_PROFILE && Vpn.unreadableProfile
+    fun importProfile() {
+        val choose = { importer.launch(arrayOf("*/*")) }
+        if (server != null || unreadableProfile) withFingerprint("Replace profile", choose) else choose()
+    }
     var haptics by remember { mutableStateOf(Prefs.haptics(ctx)) }
     val clipboard = LocalClipboard.current
 
     val pauseUntil = remember(phase) { if (phase == Vpn.Phase.PAUSED) Prefs.pauseUntil(ctx) else 0L }
+    var system by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
     val home = HomeState(kind, check, live, month, error, now, pauseUntil, days,
-        remember(phase, check) { Prefs.port(ctx) }, bypass.size, allowLan, trusted.size, protectElsewhere,
+        fallbackPort, routing.bypass.size, routing.allowLan, trusted.size, protectElsewhere,
+        lockdown = system?.second == true, unreadableProfile = unreadableProfile,
         offByRule = phase == Vpn.Phase.OFF && trusted.isNotEmpty() && Prefs.offByRule(ctx))
     var connectedWifi by remember { mutableStateOf(false) }
-    var system by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
     androidx.lifecycle.compose.LifecycleResumeEffect(route, phase) {
         if (route?.substringAfterLast('/') == Page.NETWORKS.name) {
             connectedWifi = NetworkRules.onWifi(ctx)
-            wifiName = if (connectedWifi) NetworkRules.ssid(ctx) else null
+            point = if (connectedWifi) NetworkRules.currentPoint(ctx) else null
         }
-        if (route == Page.SETTINGS.name) system = Vpn.systemSettings()
+        system = Vpn.systemSettings()
         onPauseOrDispose { }
     }
+    val tileAdded by VpnTileService.added.collectAsStateWithLifecycle()
+    val widgetCount by Widgets.count.collectAsStateWithLifecycle()
     val settings = SettingsState(
-        allowLan, system,
+        routing.allowLan, system,
         server, haptics,
         remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
-        trusted = trusted, wifiName = wifiName,
-        wifiUnnamed = wifiName == null && connectedWifi,
+        tileAdded = tileAdded ?: remember { Prefs.tileAdded(ctx) }, widgetCount = widgetCount,
+        trusted = trusted, wifi = point, legacy = legacy,
+        wifiUnnamed = point == null && connectedWifi,
         protectElsewhere = protectElsewhere,
     )
     Box(Modifier.fillMaxSize()) {
@@ -313,7 +330,8 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
             when (path?.let { Page.valueOf(it.substringAfterLast('/')) } ?: Page.HOME) {
                 Page.HOME -> HomeScreen(
                     home, opening = opening, onUseVpn = ::turn,
-                    onImport = { importer.launch(arrayOf("*/*")) }, onSettings = { open(Page.SETTINGS) },
+                    onStayOff = { scope.launch { Vpn.stayOff(pauseUntil) } },
+                    onImport = ::importProfile, onSettings = { open(Page.SETTINGS) },
                     onDetails = { open(Page.DETAILS) }, onDismissError = Vpn::clearError,
                     onPause = { m -> askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
                     onCheck = Health::check,
@@ -321,24 +339,37 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                 )
                 Page.DETAILS -> DetailsPage(home, ::back, onCheck = Health::check)
                 Page.NETWORKS -> NetworksPage(settings, ::back,
-                    onAllowLan = { allowLan = it; Prefs.setAllowLan(ctx, it); Vpn.reapply() },
-                    onTrust = { name ->
-                        wifiName = NetworkRules.ssid(ctx)
-                        if (wifiName == name) {
-                            trusted = trusted + name
-                            Prefs.setTrustedWifi(ctx, trusted)
-                            rulesChanged()
-                        } else show("Wi-Fi changed. Check the network name and try again.")
+                    onAllowLan = { on ->
+                        scope.launch {
+                            if (!Vpn.updateRouting { it.copy(allowLan = on) }) {
+                                show(Vpn.error.value ?: "Couldn't change local access.")
+                            }
+                        }
                     },
-                    onUntrust = { name -> trusted = trusted - name; Prefs.setTrustedWifi(ctx, trusted); rulesChanged() },
+                    onTrust = { selected ->
+                        point = NetworkRules.currentPoint(ctx)
+                        if (point == selected && selected.authenticated && NetworkRules.onWifi(ctx)) {
+                            trusted = trusted + selected
+                            legacy = legacy - selected.name
+                            Prefs.setTrustedWifi(ctx, trusted, legacy)
+                            rulesChanged()
+                        } else show("Wi-Fi changed. Check the access point and try again.")
+                    },
+                    onUntrust = { selected ->
+                        trusted = trusted - selected
+                        Prefs.setTrustedWifi(ctx, trusted, legacy)
+                        rulesChanged()
+                    },
+                    onForget = { name ->
+                        legacy = legacy - name
+                        Prefs.setTrustedWifi(ctx, trusted, legacy)
+                    },
                     onNameWifi = { locationAccess.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) },
                     onProtectElsewhere = { on -> protectElsewhere = on; Prefs.setProtectElsewhere(ctx, on); rulesChanged() },
                 )
                 Page.PROFILE -> ProfilePage(settings.server, ::back,
-                    onImport = {
-                        if (settings.server == null) importer.launch(arrayOf("*/*"))
-                        else withFingerprint("Replace profile") { importer.launch(arrayOf("*/*")) }
-                    },
+                    onImport = ::importProfile,
+                    unreadableProfile = unreadableProfile,
                     onExport = { withFingerprint("Export profile") { exporter.launch("vpn.conf") } },
                 )
                 Page.SETTINGS -> SettingsPage(settings, ::back,
@@ -348,7 +379,13 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                         ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
                             ComponentName(ctx, VpnTileService::class.java), "VPN",
                             Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
-                        ) { result -> tileFeedback(result)?.let(show) }
+                        ) { result ->
+                            if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                                result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                VpnTileService.recordTile(ctx, true)
+                            }
+                            tileFeedback(result)?.let(show)
+                        }
                     },
                     onWidget = {
                         val manager = AppWidgetManager.getInstance(ctx)
@@ -371,10 +408,10 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                     val apps by produceState<List<AppEntry>?>(null) {
                         value = withContext(Dispatchers.IO) { launchableApps(ctx) }
                     }
-                    AppsPage(apps, bypass, ::back) { pkg, on ->
-                        bypass = if (on) bypass + pkg else bypass - pkg
-                        Prefs.setBypass(ctx, bypass)
-                        Vpn.reapply()
+                    AppsPage(apps, routing.bypass, ::back, lockdown = system?.second == true, batch = kind.on) { selected ->
+                        if (!Vpn.updateRouting { it.copy(bypass = selected) }) {
+                            show(Vpn.error.value ?: "Couldn't apply exclusions.")
+                        }
                     }
                 }
                 Page.LOG -> {

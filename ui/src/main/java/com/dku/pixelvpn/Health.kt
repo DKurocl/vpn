@@ -3,8 +3,13 @@ package com.dku.pixelvpn
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.URI
@@ -33,7 +40,7 @@ import java.net.UnknownHostException
  */
 @SuppressLint("StaticFieldLeak") // only the application context is kept
 object Health {
-    enum class State { IDLE, CHECKING, PROTECTED, PROBLEM }
+    enum class State { IDLE, CHECKING, PROTECTED, PROBLEM, STALE }
 
     data class Check(
         val state: State = State.IDLE,
@@ -49,32 +56,74 @@ object Health {
         val portal: Boolean = false,
         val at: Long = 0,
         val diagnosticsPending: Boolean = false,
-    )
+        val elapsedAt: Long = 0,
+        val rechecking: Boolean = false,
+        val dnsConfig: String? = null,
+        val ipv6Route: Boolean? = null,
+        val ipv4Verified: Boolean = state == State.PROTECTED,
+    ) {
+        fun checking() = Check(State.CHECKING, rechecking = state == State.PROTECTED || state == State.STALE || rechecking)
+        val unexpectedExit get() = state == State.PROBLEM && exitIp != null && !ipv4Verified
+        fun expired(now: Long) = state == State.PROTECTED &&
+            now - elapsedAt !in 0L until CHECK_LIFETIME_MS
+    }
+
+    private const val CHECK_LIFETIME_MS = 10 * 60_000L
 
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _check = MutableStateFlow(Check())
     val check = _check.asStateFlow()
     private var job: Job? = null
-    @Volatile private var lastNetwork: Pair<Network, String?>? = null
     private var registered = false
-
     private val cm get() = app.getSystemService(ConnectivityManager::class.java)
 
-    private val networks = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            val signature = network to transport(caps)
-            if (signature != lastNetwork) {
-                val first = lastNetwork == null
-                lastNetwork = signature
-                if (!first) { Vpn.note("Network changed to ${signature.second ?: "another network"}"); check() }
+    private data class Route(val network: Network, val transport: String?, val validated: Boolean)
+    internal data class Link(val dns: Set<InetAddress>, val privateDns: Boolean, val ipv6Route: Boolean) {
+        constructor(props: LinkProperties) : this(props.dnsServers.toSet(), props.isPrivateDnsActive,
+            props.routes.any { it.isDefaultRoute && it.destination.address is Inet6Address })
+    }
+
+    private class Monitor : ConnectivityManager.NetworkCallback() {
+        private var link: Link? = null
+
+        override fun onLinkPropertiesChanged(network: Network, props: LinkProperties) {
+            if (this !== networks) return
+            val next = Link(props)
+            synchronized(Health) {
+                if (!registered || network != last?.network || link == next) return
+                val changed = link != null
+                link = next
+                if (changed) check()
             }
         }
-        override fun onLost(network: Network) {
-            // Keep the old signature so a replacement network also triggers a check.
-            if (network == lastNetwork?.first) check()
+
+        private var last: Route? = null
+
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val route = Route(network, transport(caps), caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            synchronized(Health) {
+                if (!registered || route == last) return
+                last = route
+                check()
+            }
         }
+
+        override fun onLost(network: Network) {
+            synchronized(Health) {
+                if (!registered || network != last?.network) return
+                last = null
+                link = null
+                check()
+            }
+        }
+
+        fun clear() { last = null; link = null }
     }
+
+    // The default VPN Network can stay unchanged when the physical Wi-Fi changes.
+    private val networks = Monitor()
+    private val physical = Monitor()
 
     fun init(ctx: Context) { app = ctx.applicationContext }
 
@@ -83,15 +132,44 @@ object Health {
         job?.cancel()
         job = null
         if (registered) {
-            try {
-                cm.unregisterNetworkCallback(networks)
-            } catch (e: IllegalArgumentException) {
-                Vpn.note("Network callback already unregistered")
-            }
             registered = false
+            for (monitor in listOf(networks, physical)) {
+                try {
+                    cm.unregisterNetworkCallback(monitor)
+                } catch (e: IllegalArgumentException) {
+                    Vpn.note("Network callback already unregistered")
+                }
+                monitor.clear()
+            }
         }
-        lastNetwork = null
         _check.value = Check()
+    }
+
+    /** Expire the badge without sending periodic background traffic. */
+    @Synchronized
+    fun refreshIfNeeded(visible: Boolean = true) {
+        if (Vpn.phase.value != Vpn.Phase.ON) return
+        val result = _check.value
+        if (result.state != State.STALE && !result.expired(SystemClock.elapsedRealtime())) return
+        if (visible) check()
+        else if (result.state != State.STALE) _check.value = Check(State.STALE)
+    }
+
+    @Synchronized
+    fun onHandshake() {
+        val result = _check.value
+        if (result.state == State.PROBLEM && !result.unexpectedExit && !result.portal) check()
+    }
+
+    @Synchronized
+    fun noHandshake() {
+        if (Vpn.phase.value != Vpn.Phase.ON) return
+        val result = _check.value
+        if (result.unexpectedExit || result.portal || result.ipv4Verified) return
+        job?.cancel()
+        _check.value = Check(State.PROBLEM, result.transport,
+            message = "No response from your server on any port.", at = System.currentTimeMillis(),
+            elapsedAt = SystemClock.elapsedRealtime())
     }
 
     /** A fresh check, after a short pause so a new route has settled. */
@@ -102,27 +180,37 @@ object Health {
             try {
                 cm.registerDefaultNetworkCallback(networks)
                 registered = true
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build()
+                cm.registerBestMatchingNetworkCallback(request, physical, Handler(Looper.getMainLooper()))
             } catch (e: RuntimeException) {
+                reset()
                 Vpn.note("Network monitoring failed: ${e.javaClass.simpleName}")
-                _check.value = Check(State.PROBLEM, message = "Couldn't monitor network changes. Try again.")
+                _check.value = Check(State.PROBLEM, message = "Couldn't monitor network changes. Try again.", elapsedAt = SystemClock.elapsedRealtime())
                 return
             }
         }
         job?.cancel()
-        _check.value = Check(State.CHECKING)
+        _check.value = _check.value.checking()
         job = scope.launch {
             delay(700)
-            val expected = Vpn.profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.host
+            val profile = Vpn.profile
+            val expected = profile?.peers?.firstOrNull()?.endpoint?.orElse(null)?.host
+            val resolvers = profile?.`interface`?.dnsServers.orEmpty().toSet()
             val network = cm.activeNetwork
-            val transport = underlyingTransport()
+            val transport = transport(cm.getNetworkCapabilities(network))
             val result = try {
-                inspect(network, expected, transport)
+                val result = inspect(network, expected, transport)
+                if (network == null || result.dns == null) result
+                else checkLink(result, resolvers, cm.getLinkProperties(network)?.let(::Link))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Vpn.note("Route check failed: ${e.javaClass.simpleName}")
                 Check(State.PROBLEM, transport, message = "Couldn't run the check. Try again.")
-            }.copy(at = System.currentTimeMillis())
+            }.copy(at = System.currentTimeMillis(), elapsedAt = SystemClock.elapsedRealtime())
             val probe = network != null && result.dns == true
             if (!publish(network, result.copy(diagnosticsPending = probe))) return@launch
             Vpn.note(
@@ -131,13 +219,14 @@ object Health {
                     else -> "Check: ${result.message}"
                 },
             )
-            // Neither of these optional probes determines whether the exit IP matches.
+            // A failed IPv6 request alone does not establish a leak.
             if (probe) {
                 try {
                     val details = coroutineScope {
                         val ipv6 = async {
-                            val trace = fetch(network, "https://[2606:4700:4700::1111]/cdn-cgi/trace")
-                            if (trace != null) "Reachable via VPN" else "Not verified"
+                            if (result.ipv6Route != true) "No verified VPN route"
+                            else ipv6Exit(fetch(network, "https://[2606:4700:4700::1111]/cdn-cgi/trace"))
+                                ?.let { "Observed exit · $it" } ?: "VPN route present · No verified response"
                         }
                         result.copy(latencyMs = latency(network), ipv6 = ipv6.await())
                     }
@@ -191,6 +280,37 @@ object Health {
         }
 
         return verifyExit(expected, transport) { url -> fetch(network, url) }
+    }
+
+    /** DNS lookup success alone says nothing about which resolvers Android assigned to the VPN. */
+    internal fun checkLink(result: Check, expected: Set<InetAddress>, link: Link?): Check {
+        val reason = when {
+            link == null -> "Android hasn't reported the VPN routes yet."
+            expected.isEmpty() -> "No DNS server in the profile. Add DNS to the WireGuard profile."
+            link.dns != expected -> "Android's VPN DNS servers differ from your profile."
+            !link.ipv6Route -> "Android hasn't confirmed an IPv6 route through VPN."
+            else -> null
+        }
+        val config = when {
+            link == null -> "Configuration unavailable"
+            expected.isEmpty() -> "No profile DNS"
+            link.dns != expected -> "Servers differ from profile"
+            else -> "Servers match profile"
+        } + if (link?.privateDns == true) " · Private DNS active" else ""
+        val warn = reason != null && result.state == State.PROTECTED
+        return result.copy(state = if (warn) State.PROBLEM else result.state,
+            message = if (warn) reason else result.message, dnsConfig = config, ipv6Route = link?.ipv6Route)
+    }
+
+    /** Accept only a numeric IPv6 address in the trace. Never resolve a response as a hostname. */
+    internal fun ipv6Exit(trace: String?): String? {
+        val ip = trace?.lineSequence()?.singleOrNull { it.startsWith("ip=") }?.drop(3)?.trim() ?: return null
+        if (ip.length !in 2..39 || ':' !in ip || !ip.matches(Regex("[0-9a-fA-F:]+"))) return null
+        return try {
+            ip.takeIf { InetAddress.getByName(ip) is Inet6Address }
+        } catch (_: UnknownHostException) {
+            null
+        }
     }
 
     internal suspend fun verifyExit(expected: String?, transport: String?, request: suspend (String) -> String?): Check {
@@ -249,14 +369,9 @@ object Health {
     @Suppress("DEPRECATION")
     private fun ConnectivityManager.allNetworksCaps() = allNetworks.mapNotNull { getNetworkCapabilities(it) }
 
-    /** Wi-Fi or mobile data under the tunnel. */
-    fun underlyingTransport(): String? {
-        val caps = cm.allNetworksCaps().filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
-        return caps.firstNotNullOfOrNull { transport(it) }
-    }
-
     private fun transport(caps: NetworkCapabilities?): String? = when {
         caps == null -> null
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> null
         caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
@@ -266,9 +381,10 @@ object Health {
 
 /** What the app shows as its one status: tunnel phase and the check together. Pure, unit-tested. */
 object Status {
-    enum class Kind { SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, DISCONNECTING, PAUSING, PAUSED }
+    enum class Kind { LOADING, SETUP, OFF, CONNECTING, CHECKING, PROTECTED, PROBLEM, STALE, DISCONNECTING, PAUSING, PAUSED }
 
     fun of(phase: Vpn.Phase, check: Health.State): Kind = when (phase) {
+        Vpn.Phase.LOADING -> Kind.LOADING
         Vpn.Phase.NO_PROFILE -> Kind.SETUP
         Vpn.Phase.OFF -> Kind.OFF
         Vpn.Phase.CONNECTING -> Kind.CONNECTING
@@ -278,17 +394,20 @@ object Status {
         Vpn.Phase.ON -> when (check) {
             Health.State.PROTECTED -> Kind.PROTECTED
             Health.State.PROBLEM -> Kind.PROBLEM
+            Health.State.STALE -> Kind.STALE
             else -> Kind.CHECKING
         }
     }
 
     fun headline(k: Kind) = when (k) {
+        Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Set up your VPN"
         Kind.OFF -> "Not protected"
         Kind.CONNECTING -> "Connecting…"
         Kind.CHECKING -> "Checking route"
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
+        Kind.STALE -> "VPN on"
         Kind.DISCONNECTING -> "Disconnecting…"
         Kind.PAUSING -> "Pausing…"
         Kind.PAUSED -> "Paused"
@@ -296,37 +415,41 @@ object Status {
 
     /** Short form for the Quick Settings tile and the small widget. */
     fun short(k: Kind) = when (k) {
+        Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Set up"
         Kind.OFF -> "Off"
         Kind.CONNECTING -> "Connecting"
         Kind.CHECKING -> "Checking"
         Kind.PROTECTED -> "Protected"
         Kind.PROBLEM -> "Not verified"
+        Kind.STALE -> "VPN on"
         Kind.DISCONNECTING -> "Stopping"
         Kind.PAUSING -> "Pausing"
         Kind.PAUSED -> "Paused"
     }
 
-    val Kind.on get() = this == Kind.PROTECTED || this == Kind.CHECKING || this == Kind.PROBLEM
+    val Kind.on get() = this == Kind.PROTECTED || this == Kind.CHECKING || this == Kind.PROBLEM || this == Kind.STALE
 
+    val Kind.busy get() = this == Kind.LOADING || stopping
     val Kind.stopping get() = this == Kind.DISCONNECTING || this == Kind.PAUSING
 
     /** The switch reflects the requested state. Only PROTECTED means the route was verified. */
     val Kind.switchOn get() = on || this == Kind.CONNECTING
 
     fun acceptsSwitch(k: Kind, requested: Boolean) =
-        k != Kind.SETUP && !k.stopping && requested != k.switchOn
+        k != Kind.SETUP && !k.busy && requested != k.switchOn
 
     // Home has a separate Resume button. A single switch on a widget can only resume.
     fun switchAction(k: Kind) = if (k == Kind.PAUSED) "Resume now" else action(k)
 
     fun action(k: Kind) = when (k) {
+        Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Import profile"
         Kind.OFF -> "Connect"
-        Kind.PAUSED -> "Turn off VPN"
+        Kind.PAUSED -> "Resume"
         Kind.CONNECTING -> "Cancel"
         Kind.DISCONNECTING -> "Stopping"
         Kind.PAUSING -> "Pausing"
-        Kind.PROTECTED, Kind.CHECKING, Kind.PROBLEM -> "Disconnect"
+        Kind.PROTECTED, Kind.CHECKING, Kind.PROBLEM, Kind.STALE -> "Disconnect"
     }
 }

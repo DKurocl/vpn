@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,14 +58,17 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
             val separator = if (LocalDensity.current.fontScale > 1.3f) "\n" else " · "
             val exit = listOfNotNull(c.place, c.exitIp).joinToString(separator)
             HeroCard(container = tone.paper) {
-                Text(Status.headline(s.kind),
+                Text(if (s.kind == Status.Kind.PROBLEM && c.unexpectedExit) "Unexpected exit IP" else Status.headline(s.kind),
                     style = MaterialTheme.typography.headlineSmallEmphasized, color = tone.ink)
                 Text(when {
                     checking -> "Verifying your public IP and DNS"
+                    s.kind == Status.Kind.STALE -> "Check the route to verify your connection"
                     c.message != null -> c.message
-                    s.kind == Status.Kind.PROTECTED -> exit.ifEmpty { "Server IP verified" }
+                    s.kind == Status.Kind.PROTECTED -> listOf("IPv4 verified", exit).filter { it.isNotEmpty() }.joinToString(separator)
                     else -> "Could not verify this route."
                 }, color = tone.ink)
+                if (!checking && s.bypassCount > 0) Text(exclusions(s.bypassCount),
+                    style = MaterialTheme.typography.bodyMedium, color = tone.ink)
                 if (!checking && c.at > 0) Text("Checked at ${localTime(c.at)}",
                     style = MaterialTheme.typography.bodyMedium, color = tone.ink)
             }
@@ -72,9 +76,14 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
             fun reading(value: String?, pending: Boolean = false) =
                 if (checking || pending) "Checking…" else value ?: "Unavailable"
             FamilyGroup("Route", buildList {
-                add { FamilyRow(it, "DNS", reading(c.dns?.let { ok -> if (ok) "Responding through VPN" else "No response" })) }
+                if (c.ipv4Verified && s.kind == Status.Kind.PROBLEM) {
+                    add { FamilyRow(it, "IPv4 verified", exit) }
+                }
+                add { FamilyRow(it, "DNS", reading(c.dns?.let { ok ->
+                    listOfNotNull(if (ok) "Name lookup succeeded" else "No response", c.dnsConfig).joinToString("\n")
+                })) }
                 add { FamilyRow(it, "IPv6", reading(c.ipv6, c.diagnosticsPending)) }
-                add { FamilyRow(it, "Latency to Cloudflare", reading(c.latencyMs?.let { ms -> "$ms ms" }, c.diagnosticsPending)) }
+                add { FamilyRow(it, "Best of 3 · Cloudflare TCP", reading(c.latencyMs?.let { ms -> "$ms ms" }, c.diagnosticsPending)) }
                 s.port?.let { port -> add { FamilyRow(it, "Fallback port", "UDP $port") } }
             })
             s.live?.let { live ->
@@ -115,11 +124,11 @@ private fun TrafficCard(live: Vpn.Live, now: Long) {
                 if (singleColumn) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Legend("Download", latest?.down, cs.primary)
-                        Legend("Upload", latest?.up, cs.tertiary)
+                        Legend("Upload", latest?.up, cs.tertiary, dashed = true)
                     }
                 } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Legend("Download", latest?.down, cs.primary, Modifier.weight(1f))
-                    Legend("Upload", latest?.up, cs.tertiary, Modifier.weight(1f))
+                    Legend("Upload", latest?.up, cs.tertiary, Modifier.weight(1f), dashed = true)
                 }
             }
             Canvas(Modifier.fillMaxWidth().height(96.dp)) {
@@ -127,7 +136,7 @@ private fun TrafficCard(live: Vpn.Live, now: Long) {
                 val bottom = size.height - 4.dp.toPx()
                 drawLine(cs.outlineVariant, Offset(0f, bottom), Offset(size.width, bottom), 1.dp.toPx())
                 if (points.isEmpty()) return@Canvas
-                fun trace(color: Color, rate: (Rates.Sample) -> Long) {
+                fun trace(color: Color, dashed: Boolean = false, rate: (Rates.Sample) -> Long) {
                     fun x(p: Rates.Sample) = (size.width - 4.dp.toPx()) * (1f - (end - p.at).toFloat() / Rates.WINDOW_MS)
                     fun y(p: Rates.Sample) = bottom - rate(p).toFloat() / peak * (bottom - 4.dp.toPx())
                     val path = Path()
@@ -140,7 +149,8 @@ private fun TrafficCard(live: Vpn.Live, now: Long) {
                         path.cubicTo(mid, y(a), mid, y(b), x(b), y(b))
                     }
                     val last = points.last()
-                    drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                    val dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())) else null
+                    drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash))
                     drawCircle(color, 3.dp.toPx(), Offset(x(last), y(last)))
                     path.lineTo(x(last), bottom)
                     path.lineTo(x(first), bottom)
@@ -148,7 +158,7 @@ private fun TrafficCard(live: Vpn.Live, now: Long) {
                     drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = .20f), Color.Transparent)))
                 }
                 trace(cs.primary) { it.down }
-                trace(cs.tertiary) { it.up }
+                trace(cs.tertiary, dashed = true) { it.up }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("60 s ago", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
@@ -159,10 +169,14 @@ private fun TrafficCard(live: Vpn.Live, now: Long) {
 }
 
 @Composable
-private fun Legend(label: String, rate: Long?, ink: Color, modifier: Modifier = Modifier) {
+private fun Legend(label: String, rate: Long?, ink: Color, modifier: Modifier = Modifier, dashed: Boolean = false) {
     Column(modifier.semantics(mergeDescendants = true) {}) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(shape = RoundedCornerShape(4.dp), color = ink, modifier = Modifier.size(12.dp, 4.dp)) {}
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                repeat(if (dashed) 2 else 1) {
+                    Surface(shape = RoundedCornerShape(4.dp), color = ink, modifier = Modifier.size(if (dashed) 5.dp else 12.dp, 4.dp)) {}
+                }
+            }
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val style = MaterialTheme.typography.titleLarge

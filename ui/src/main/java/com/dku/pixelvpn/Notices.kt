@@ -69,7 +69,7 @@ object Notices {
     /** The VPN went off by itself; [why] in one sentence. */
     fun dropped(ctx: Context, why: String) {
         if (!allowed(ctx)) return
-        nm(ctx).createNotificationChannel(NotificationChannel(DROP_CHANNEL, "Connection", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        nm(ctx).createNotificationChannel(NotificationChannel(DROP_CHANNEL, "Connection", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "When the VPN goes off without you turning it off"
         })
         val n = Notification.Builder(ctx, DROP_CHANNEL)

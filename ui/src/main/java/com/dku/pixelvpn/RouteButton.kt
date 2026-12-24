@@ -48,18 +48,18 @@ import kotlin.math.roundToInt
 @Composable
 internal fun RouteButton(
     kind: Kind, tone: StatusColors, headline: String, retry: Boolean,
-    opening: State<Float>?, onClick: () -> Unit,
+    opening: State<Float>?, retryCheck: Boolean = false, rechecking: Boolean = false, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val verified = kind == Kind.PROTECTED
     val still = decorationOff
     val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind.stopping
     val glyph = when (kind) {
-        Kind.PROTECTED -> Glyph.SHIELD
-        Kind.PROBLEM -> Glyph.WARNING
-        Kind.PAUSED -> Glyph.POWER_SETTINGS_NEW
+        Kind.PROTECTED, Kind.STALE -> Glyph.SHIELD
+        Kind.PROBLEM -> if (retryCheck) Glyph.REFRESH else Glyph.WARNING
+        Kind.PAUSED -> Glyph.PLAY_ARROW
         Kind.PAUSING -> Glyph.PAUSE
-        Kind.SETUP -> Glyph.VPN_KEY
+        Kind.LOADING, Kind.SETUP -> Glyph.VPN_KEY
         Kind.CHECKING, Kind.CONNECTING, Kind.DISCONNECTING -> if (still) Glyph.SYNC else Glyph.SHIELD
         Kind.OFF -> if (retry) Glyph.REFRESH else Glyph.POWER_SETTINGS_NEW
     }
@@ -69,7 +69,7 @@ internal fun RouteButton(
     // The phone reaches the ring, the ring closes, then the verified exit lights up.
     val destination = when (kind) {
         Kind.CONNECTING -> .32f
-        Kind.CHECKING -> .64f
+        Kind.CHECKING -> if (rechecking) 1f else .64f
         Kind.PROTECTED -> 1f
         else -> 0f
     }
@@ -85,13 +85,11 @@ internal fun RouteButton(
     val alert = kind == Kind.PROBLEM || retry
     val color = when {
         alert -> tone.paper
-        kind == Kind.PAUSED -> cs.secondaryContainer
         verified -> cs.primaryContainer
         else -> cs.primary
     }
     val ink = when {
         alert -> tone.ink
-        kind == Kind.PAUSED -> cs.onSecondaryContainer
         verified -> cs.onPrimaryContainer
         else -> cs.onPrimary
     }
@@ -114,7 +112,7 @@ internal fun RouteButton(
         val large = density.fontScale > 1.3f
         val action = when {
             retry -> "Try again"
-            large && kind == Kind.PAUSED -> "Turn off"
+            retryCheck -> "Check again"
             else -> Status.action(kind)
         }
         val margin = if (large) 13.dp else 20.dp

@@ -13,7 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import com.dku.pixelvpn.Status.stopping
+import com.dku.pixelvpn.Status.busy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -33,6 +33,20 @@ class InteractionTest : GalleryFixture() {
         assertEquals(null, tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED))
         assertEquals("VPN is already in Quick Settings", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED))
         assertEquals("VPN tile added", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED))
+    }
+
+    @Test fun installedShortcutsReflectSystemState() {
+        var state by mutableStateOf(SettingsState())
+        compose.setContent { FamilyTheme { SettingsPage(state, {}) } }
+        compose.onNodeWithText("Add Quick Settings tile").assertHasClickAction()
+        compose.onNodeWithText("Add widget").assertHasClickAction()
+        compose.runOnIdle { state = state.copy(tileAdded = true, widgetCount = 2) }
+        compose.onNodeWithText("Quick Settings tile").assertHasNoClickAction()
+        compose.onNodeWithText("2 widgets added").assertExists()
+        compose.onNodeWithText("Add another widget").assertHasClickAction()
+        compose.runOnIdle { state = SettingsState() }
+        compose.onNodeWithText("Add Quick Settings tile").assertHasClickAction()
+        compose.onNodeWithText("Add widget").assertHasClickAction()
     }
 
     @Test fun onlyThePrivateAliasAcceptsTunnelCommands() {
@@ -88,12 +102,12 @@ class InteractionTest : GalleryFixture() {
     @Test fun widgetUsesTheRequestedStateBeforeVerification() {
         val context = compose.activity
         val host = FrameLayout(context)
-        val checked = setOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PROBLEM)
+        val checked = setOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PROBLEM, Status.Kind.STALE)
         for (kind in Status.Kind.entries) {
             val view = Widgets.build(context, R.layout.widget_wide, HomeState(kind), null).apply(context, host)
             val button = view.findViewById<CheckBox>(R.id.w_button)
             assertEquals(kind in checked, button.isChecked)
-            assertEquals(!kind.stopping, button.isEnabled)
+            assertEquals(!kind.busy, button.isEnabled)
             assertEquals(button.isChecked, tileState(kind) == Tile.STATE_ACTIVE)
             assertEquals(button.isEnabled, tileState(kind) != Tile.STATE_UNAVAILABLE)
             check(button.contentDescription.contains(if (kind == Status.Kind.PAUSED) "Resume now" else Status.action(kind)))
@@ -161,7 +175,8 @@ class InteractionTest : GalleryFixture() {
                     assertEquals(pauseBounds, compose.onNodeWithText("Pause").assertIsNotEnabled().fetchSemanticsNode().boundsInRoot)
                 }
                 Status.Kind.PAUSED -> {
-                    assertEquals(pauseBounds, compose.onNodeWithText("Resume").assertIsEnabled().fetchSemanticsNode().boundsInRoot)
+                    compose.onNodeWithTag("vpn-control").assertTextEquals("Resume").assertIsEnabled()
+                    compose.onNodeWithText("Stay off").assertHasClickAction()
                 }
                 else -> Unit
             }
@@ -190,7 +205,7 @@ class InteractionTest : GalleryFixture() {
                     onUseVpn = { command = it })
             }
         }
-        compose.onNodeWithTag("vpn-control").assertTextEquals("Turn off VPN").performClick()
+        compose.onNodeWithText("Stay off").performClick()
         compose.runOnIdle { assertEquals(false, command) }
     }
 
@@ -208,16 +223,16 @@ class InteractionTest : GalleryFixture() {
         }
         val control = compose.onNodeWithTag("vpn-control")
         val pause = compose.onNodeWithTag("vpn-pause")
-        val target = pause.fetchSemanticsNode().boundsInRoot
+        val target = control.fetchSemanticsNode().boundsInRoot
         for ((label, minutes) in listOf("5 minutes" to 5, "15 minutes" to 15, "1 hour" to 60)) {
             control.assertTextEquals("Disconnect")
             pause.assertTextEquals("Pause").performTouchInput { click(center) }
             compose.onNodeWithText(label).performClick()
             compose.runOnIdle { assertEquals(minutes, duration) }
-            control.assertTextEquals("Turn off VPN")
-            assertEquals(target, pause.assertTextEquals("Resume").fetchSemanticsNode().boundsInRoot)
-            if (minutes == 60) control.performTouchInput { click(center) }
-            else pause.performTouchInput { click(center) }
+            assertEquals(target, control.assertTextEquals("Resume").fetchSemanticsNode().boundsInRoot)
+            pause.assertDoesNotExist()
+            if (minutes == 60) compose.onNodeWithText("Stay off").performTouchInput { click(center) }
+            else control.performTouchInput { click(center) }
         }
         control.assertTextEquals("Connect")
         pause.assertDoesNotExist()
@@ -225,7 +240,7 @@ class InteractionTest : GalleryFixture() {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
-    fun compactPauseAndResumeShareOneIconTarget() = checkPauseTarget()
+    fun compactResumeUsesTheCentralTarget() = checkPauseTarget()
 
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi", fontScale = 2f)
     fun largeTextKeepsTheResumeTargetInPlace() = checkPauseTarget()
@@ -240,10 +255,12 @@ class InteractionTest : GalleryFixture() {
             }
         }
         val pause = compose.onNodeWithContentDescription("Pause VPN")
-        val target = pause.assertWidthIsEqualTo(48.dp).fetchSemanticsNode().boundsInRoot
+        pause.assertWidthIsEqualTo(48.dp)
+        val target = compose.onNodeWithTag("vpn-control").fetchSemanticsNode().boundsInRoot
         pause.performClick()
         compose.onNodeWithText("5 minutes").performClick()
-        val resume = compose.onNodeWithContentDescription("Resume VPN")
+        val resume = compose.onNodeWithTag("vpn-control").assertTextEquals("Resume")
+        compose.onNodeWithText("Stay off").assertHasClickAction()
         assertEquals(target, resume.fetchSemanticsNode().boundsInRoot)
         resume.performClick()
         pause.assertIsDisplayed()
@@ -318,7 +335,8 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { state = HomeState(Status.Kind.OFF, error = "Server unavailable") }
         control.assertTextEquals("Try again").performClick()
         compose.runOnIdle { state = HomeState(Status.Kind.PROBLEM) }
-        control.assertTextEquals("Disconnect").performClick()
+        control.assertTextEquals("Check again")
+        compose.onNodeWithText("Disconnect").performClick()
         compose.runOnIdle { assertEquals(listOf(false, true, false), commands) }
     }
 
@@ -330,7 +348,7 @@ class InteractionTest : GalleryFixture() {
                     onCheck = { checks++ })
             }
         }
-        compose.onNodeWithText("Check again").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Check again").performClick()
         compose.runOnIdle { assertEquals(1, checks) }
     }
 
@@ -346,7 +364,7 @@ class InteractionTest : GalleryFixture() {
         compose.onNodeWithText("Pause").performClick()
         compose.onNodeWithText("15 minutes").performClick()
         compose.onNodeWithContentDescription("15:00").assertExists()
-        compose.onNodeWithTag("vpn-control").assertTextEquals("Turn off VPN")
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Resume")
         compose.onNodeWithText("Resume").performClick()
         compose.onNodeWithText("Protected").assertExists()
     }
@@ -365,9 +383,7 @@ class InteractionTest : GalleryFixture() {
         var excluded by mutableStateOf(setOf<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(listOf(app), excluded, {}) { pkg, on ->
-                    excluded = if (on) excluded + pkg else excluded - pkg
-                }
+                AppsPage(listOf(app), excluded, {}) { excluded = it }
             }
         }
         compose.onNodeWithText("Search apps").performClick()
@@ -389,9 +405,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(setOf("old.app", "two.app"))
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { pkg, on ->
-                    selected = if (on) selected + pkg else selected - pkg
-                }
+                AppsPage(apps, selected, {}) { selected = it }
             }
         }
         compose.onNodeWithText("one.\u200Bapp").assertIsOff()
@@ -403,17 +417,29 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { assertEquals(setOf("two.app"), selected) }
     }
 
+    @Test fun oldRulesStayInactiveAndOpenWifiCannotBeTrusted() {
+        var wifi by mutableStateOf(WifiPoint("Home", "02:00:00:ab:cd:ef", 0))
+        compose.setContent {
+            FamilyTheme { NetworksPage(SettingsState(wifi = wifi, legacy = setOf("Home")), {}) }
+        }
+        compose.onNodeWithContentDescription("Trust Home").assertDoesNotExist()
+        compose.onNodeWithText("Inactive", substring = true).assertExists()
+        compose.runOnIdle { wifi = wifi.copy(security = 4) }
+        compose.onNodeWithText("Confirm access point", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Trust Home").assertHasClickAction()
+    }
+
     @Test fun wifiUsesExplicitAddAndRemoveActions() {
-        var trusted by mutableStateOf(emptySet<String>())
+        var trusted by mutableStateOf(emptySet<WifiPoint>())
         compose.setContent {
             FamilyTheme {
-                NetworksPage(SettingsState(wifiName = "Home", trusted = trusted), {},
+                NetworksPage(SettingsState(wifi = WifiPoint("Home", "02:00:00:00:12:34", 4), trusted = trusted), {},
                     onTrust = { trusted = trusted + it }, onUntrust = { trusted = trusted - it })
             }
         }
         compose.onNodeWithText("Home").assertHasNoClickAction()
         compose.onNodeWithContentDescription("Trust Home").assertWidthIsEqualTo(48.dp).performClick()
-        compose.onNodeWithText("Connected · Trusted").assertExists()
+        compose.onNodeWithText("Connected · Trusted · 00:12:34").assertExists()
         compose.onNodeWithContentDescription("Remove Home from trusted Wi-Fi").performClick()
         compose.onNodeWithContentDescription("Trust Home").assertExists()
         compose.runOnIdle { check(trusted.isEmpty()) }
@@ -431,6 +457,23 @@ class InteractionTest : GalleryFixture() {
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText("31 ms").assertExists()
         compose.onNodeWithText("Checking…").assertDoesNotExist()
+    }
+
+    @Test fun lockdownNeverOffersAPauseForWifiSignIn() {
+        val portal = Health.Check(Health.State.PROBLEM, portal = true)
+        compose.setContent { FamilyTheme { HomeScreen(HomeState(Status.Kind.PROBLEM, portal, lockdown = true)) } }
+        compose.onNodeWithText("Pause to sign in").assertDoesNotExist()
+        compose.onNodeWithText("Android blocks connections without VPN.", substring = true).assertExists()
+    }
+
+    @Test fun lockdownExplainsBlockedAppsAndSwitches() {
+        compose.setContent {
+            FamilyTheme {
+                AppsPage(listOf(AppEntry("sample", "Example", null)), setOf("sample"), {}, lockdown = true) { }
+            }
+        }
+        compose.onNodeWithText("Android blocks internet access for excluded apps.").assertExists()
+        compose.onNodeWithText("Example").assertIsOn().assert(hasStateDescription("Internet blocked"))
     }
 
     @Test fun offHidesChecksAndSessionData() {
@@ -470,7 +513,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { pkg, on -> selected = if (on) selected + pkg else selected - pkg }
+                AppsPage(apps, selected, {}) { selected = it }
             }
         }
         val second = compose.onNodeWithText("Birch")
@@ -484,6 +527,34 @@ class InteractionTest : GalleryFixture() {
         compose.onNodeWithText("All apps").performClick()
         compose.onNodeWithText("Cedar").assertIsOff()
         assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun activeExclusionsApplyOnceAndRestoreOnFailure() {
+        val apps = listOf("Aster", "Birch").map { AppEntry("test.$it", it, null) }
+        var selected by mutableStateOf(emptySet<String>())
+        val changes = mutableListOf<Set<String>>()
+        compose.setContent {
+            FamilyTheme {
+                AppsPage(apps, selected, {}, batch = true) {
+                    changes += it
+                    if (changes.size == 1) selected = it
+                }
+            }
+        }
+        compose.onNodeWithText("Aster").performClick()
+        compose.onNodeWithText("Birch").performClick()
+        compose.runOnIdle { check(changes.isEmpty()) }
+        compose.onNodeWithText("Apply").performClick()
+        compose.runOnIdle { assertEquals(listOf(setOf("test.Aster", "test.Birch")), changes) }
+        compose.onNodeWithText("Birch").performClick()
+        compose.onNodeWithText("Apply").performClick()
+        compose.onNodeWithText("Birch").assertIsOn()
+        compose.onNodeWithText("Apply").assertDoesNotExist()
+        compose.onNodeWithText("Aster").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Aster").assertIsOn()
+        compose.runOnIdle { assertEquals(2, changes.size) }
     }
 
     @Test fun vibrationSettingsStayAccessibleWhenDisabled() {
@@ -501,6 +572,9 @@ class InteractionTest : GalleryFixture() {
         compose.onNodeWithText("Vibration").performClick()
         compose.onNodeWithText("Seal").assertDoesNotExist()
         compose.onNodeWithText("Use vibration").assertIsOff().performClick()
+        compose.onNodeWithText("Preview vibration").assertIsDisplayed()
+        compose.onNodeWithText("Seal").assertDoesNotExist()
+        compose.onNodeWithText("Customize patterns").performClick()
         compose.onNodeWithText("Seal").assertExists()
         compose.onNodeWithText("Use vibration").assertIsOn().performClick()
         compose.onNodeWithText("Seal").assertDoesNotExist()
@@ -522,7 +596,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { pkg, on -> selected = if (on) selected + pkg else selected - pkg }
+                AppsPage(apps, selected, {}) { selected = it }
             }
         }
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)

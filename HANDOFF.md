@@ -26,7 +26,16 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   while the tunnel is up; the shape turns only while connecting.
 
 - Pause keeps "want up" so a reboot during a pause still resumes; Always-on waits while paused.
-- Port fallback: no handshake in 10 s on a validated network → 443 → 53; the port that worked is kept.
+- After a successful handshake, try that port first next time. Fall back to the
+  profile port, 443 and 53 in order, skipping duplicates. Only advance on a validated network.
+- A verified exit expires after ten minutes. In the background, clear the check
+  without scheduling another probe. Recheck on return or when the network changes.
+  Keep the line during a recheck and remove the previous check mark immediately.
+  Check the VPN link's DNS configuration and IPv6 route before showing Protected.
+  An observed IPv6 address has no expected IPv6 endpoint to compare against.
+- Ignore legacy SSID-only rules until the owner trusts an authenticated access point.
+  Match SSID, BSSID and security type on a validated Wi-Fi route. Deny automatic
+  disconnect when monitoring is unavailable, Always-on is enabled or Android hides the identity.
 - Not done on purpose: Ukrainian sites around the VPN by country (about 10 600 routes: slow connects),
   a speed test or other tools (owner: keep the VPN simple). Next: AmneziaWG obfuscation as the last
   automatic step, for networks that recognise WireGuard itself (needs the native library built from source).
@@ -40,18 +49,20 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   stay interactive throughout. Battery Saver and disabled animations skip the entrance.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
-  check only when the route is verified. The central control turns VPN off even during
-  a timed pause. Pause and Resume stay together in the summary. The tile and widget resume in one tap.
-  A delayed notification action must match the current pause deadline.
+  check only when the route is verified. Pause is in the connection summary.
+  The central control, tile and widget resume in one tap. Stay off beside the timer
+  and the notification action both check the current pause deadline.
 - `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
   controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
   from a secure, locked shade requests unlock. The switch represents the requested state
-  during connection. Only a verified route gets a check mark.
+  during connection. Only a verified route gets a check mark. Settings uses the
+  last confirmed tile lifecycle event and the current AppWidgetManager count.
 - Widget actions request a specific direction. A delayed disconnect leaves a timed pause
   intact. Widget picker previews use synthetic data.
 - The 30-day chart accepts taps, horizontal drags and accessibility progress changes.
   Totals reflect phone downloads and uploads. Server billing data is unavailable.
 - App exclusions keep their list position while toggling. Outside VPN shows only excluded apps.
+  With an active tunnel, Apply batches edits into one rebuild. Back confirms discarding the draft.
 - Haptics use the central button and status changes. Protected is felt once per connection.
 
 ## Still to try on the phone

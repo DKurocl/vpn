@@ -13,8 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import ua.olex.family.*
 
 data class SettingsState(
@@ -24,9 +27,11 @@ data class SettingsState(
     val server: String? = null,
     val haptics: Boolean = true,
     val version: String = "",
-    val trusted: Set<String> = emptySet(),
-    /** The Wi-Fi the phone is on, when Android names it; null otherwise. */
-    val wifiName: String? = null,
+    val tileAdded: Boolean = false,
+    val widgetCount: Int = 0,
+    val trusted: Set<WifiPoint> = emptySet(),
+    val legacy: Set<String> = emptySet(),
+    val wifi: WifiPoint? = null,
     /** On Wi-Fi but Android hides its name (no location access yet). */
     val wifiUnnamed: Boolean = false,
     val protectElsewhere: Boolean = false,
@@ -63,8 +68,14 @@ fun SettingsPage(
                 leading = { AccentDisc(Glyph.VPN_KEY, Accent.STORAGE) }, onClick = onProfile) },
         ))
         FamilyGroup("Shortcuts", listOf(
-            { FamilyRow(it, "Add Quick Settings tile", "Switch VPN from the notification shade", onClick = onTile) },
-            { FamilyRow(it, "Add widget", "See status and switch VPN on the home screen", onClick = onWidget) },
+            { if (s.tileAdded) FamilyRow(it, "Quick Settings tile", "Added · Hold the tile to open settings",
+                trailing = { EntryIcon(Glyph.CHECK) })
+              else FamilyRow(it, "Add Quick Settings tile", "Switch VPN from the notification shade", onClick = onTile) },
+            { FamilyRow(it, if (s.widgetCount == 0) "Add widget" else "Add another widget", when (s.widgetCount) {
+                0 -> "See status and switch VPN on the home screen"
+                1 -> "1 widget added"
+                else -> "${s.widgetCount} widgets added"
+            }, onClick = onWidget) },
         ))
         FamilyGroup("App", listOf(
             { FamilyRow(it, "Vibration", if (s.haptics) "On for taps and VPN status" else "Off",
@@ -77,15 +88,15 @@ fun SettingsPage(
 }
 
 @Composable
-fun ProfilePage(server: String?, onBack: () -> Unit, onImport: () -> Unit, onExport: () -> Unit) {
+fun ProfilePage(server: String?, onBack: () -> Unit, onImport: () -> Unit, onExport: () -> Unit, unreadableProfile: Boolean = false) {
     PageScaffold("WireGuard profile", onBack) {
         HeroCard {
             Symbol(Glyph.VPN_KEY, size = 36.dp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(server ?: "No profile", style = MaterialTheme.typography.titleLarge)
-            Text("Your profile is encrypted on this phone. Keep exported files private.")
+            Text(server ?: if (unreadableProfile) "Can't open profile" else "No profile", style = MaterialTheme.typography.titleLarge)
+            Text(if (unreadableProfile) "Unlock to replace the saved profile." else "Your profile is encrypted on this phone. Keep exported files private.")
         }
         FamilyGroup(null, buildList {
-            add { FamilyRow(it, if (server == null) "Import profile" else "Replace profile",
+            add { FamilyRow(it, if (server == null && !unreadableProfile) "Import profile" else "Replace profile",
                 "Choose a WireGuard .conf file", onClick = onImport) }
             if (server != null) add { FamilyRow(it, "Export profile", "Unlock to save a copy with your private key", onClick = onExport) }
         })
@@ -95,32 +106,45 @@ fun ProfilePage(server: String?, onBack: () -> Unit, onImport: () -> Unit, onExp
 @Composable
 fun NetworksPage(
     s: SettingsState, onBack: () -> Unit,
-    onAllowLan: (Boolean) -> Unit = {}, onTrust: (String) -> Unit = {},
-    onUntrust: (String) -> Unit = {}, onNameWifi: () -> Unit = {}, onProtectElsewhere: (Boolean) -> Unit = {},
+    onAllowLan: (Boolean) -> Unit = {}, onTrust: (WifiPoint) -> Unit = {}, onForget: (String) -> Unit = {},
+    onUntrust: (WifiPoint) -> Unit = {}, onNameWifi: () -> Unit = {}, onProtectElsewhere: (Boolean) -> Unit = {},
 ) {
     PageScaffold("Network rules", onBack) {
         MainSwitchBar("Auto-connect", s.protectElsewhere, onChange = onProtectElsewhere)
-        Text("Connect on mobile data and untrusted Wi-Fi.",
+        Text(if (s.system?.first == true) "Android Always-on VPN keeps VPN active, even on trusted Wi-Fi."
+            else "Connect on mobile data and untrusted Wi-Fi. Trusted access points turn VPN off even when Auto-connect is off.",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FamilyGroup("Trusted Wi-Fi", buildList {
             when {
-                s.wifiName != null && s.wifiName !in s.trusted -> add {
-                    FamilyRow(it, s.wifiName, "Turn off VPN on this network", trailing = {
-                        HeaderAction(Glyph.ADD, "Trust ${s.wifiName}", { onTrust(s.wifiName) })
+                s.wifi != null && !s.wifi.authenticated -> add {
+                    FamilyRow(it, s.wifi.name, "Only secured access points can be trusted")
+                }
+                s.wifi != null && s.wifi !in s.trusted -> add {
+                    val point = s.wifi
+                    val label = if (point.name in s.legacy) "Confirm access point" else "Trust this access point"
+                    FamilyRow(it, point.name, "$label · ${point.bssid.takeLast(8)}", trailing = {
+                        HeaderAction(Glyph.ADD, "Trust ${point.name}", { onTrust(point) })
                     })
                 }
                 s.wifiUnnamed -> add {
-                    FamilyRow(it, "Identify this Wi-Fi", "Android needs precise location to show its name", onClick = onNameWifi)
+                    FamilyRow(it, "Identify this Wi-Fi", "Allow precise location to identify the access point", onClick = onNameWifi)
                 }
-                s.wifiName == null -> add { FamilyRow(it, "No Wi-Fi connection", "Connect to Wi-Fi to add a network") }
+                s.wifi == null -> add { FamilyRow(it, "No Wi-Fi connection", "Connect to Wi-Fi to add a network") }
             }
-            s.trusted.sorted().forEach { name ->
-                add { FamilyRow(it, name, if (s.wifiName == name) "Connected · Trusted" else "Trusted",
-                    trailing = { HeaderAction(Glyph.DELETE, "Remove $name from trusted Wi-Fi", { onUntrust(name) }) }) }
+            s.trusted.sortedBy { it.name }.forEach { point ->
+                val status = if (s.wifi == point) "Connected · Trusted" else "Trusted"
+                val label = if (s.trusted.count { it.name == point.name } > 1) "${point.name} · ${point.bssid.takeLast(8)}" else point.name
+                add { FamilyRow(it, point.name, "$status · ${point.bssid.takeLast(8)}",
+                    trailing = { HeaderAction(Glyph.DELETE, "Remove $label from trusted Wi-Fi", { onUntrust(point) }) }) }
+            }
+            s.legacy.sorted().forEach { name ->
+                add { FamilyRow(it, name, "Inactive · Confirm this access point to trust it again",
+                    trailing = { HeaderAction(Glyph.DELETE, "Forget $name", { onForget(name) }) }) }
             }
         })
         FamilyGroup("Local devices", listOf(
-            { SwitchRow(it, "Allow local network", "Reach your router, printer and TV while connected",
+            { SwitchRow(it, "Allow local network", if (s.system?.second == true)
+                "Android blocks access outside VPN" else "Reach your router, printer and TV while connected",
                 s.allowLan, onChange = onAllowLan) },
         ))
     }
@@ -131,14 +155,53 @@ data class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?) 
 }
 
 @Composable
-fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, onChange: (String, Boolean) -> Unit) {
+fun AppsPage(
+    apps: List<AppEntry>?, saved: Set<String>, onBack: () -> Unit, lockdown: Boolean = false,
+    batch: Boolean = false, onChange: suspend (Set<String>) -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var applying by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val selected = draft?.toSet() ?: saved
+    fun applyChanges(value: Set<String>) {
+        if (applying) return
+        applying = true
+        scope.launch {
+            try {
+                onChange(value)
+                draft = null
+            } finally {
+                applying = false
+            }
+        }
+    }
+    fun select(pkg: String, outside: Boolean) {
+        val next = if (outside) selected + pkg else selected - pkg
+        if (batch || draft != null) draft = if (next == saved) null else next.toList()
+        else applyChanges(next)
+    }
+    fun leave() {
+        if (applying) return
+        if (draft == null) onBack() else confirm = true
+    }
+    androidx.activity.compose.BackHandler(draft != null || applying) { leave() }
+    if (confirm) {
+        FamilyDialog("Discard changes?", { confirm = false },
+            confirmButton = { FamilyButton("Discard", { confirm = false; draft = null; onBack() }, kind = ButtonKind.TEXT) },
+            dismissButton = { FamilyButton("Keep editing", { confirm = false }, kind = ButtonKind.TEXT) }) {
+            Text("Your saved VPN exclusions will stay the same.")
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
     var outsideOnly by rememberSaveable { mutableStateOf(false) }
     var requestKeyboard by remember { mutableStateOf(false) }
     fun closeSearch() { editing = false; query = "" }
     androidx.activity.compose.BackHandler(editing) { closeSearch() }
-    PageScaffold("App exclusions", if (editing) ::closeSearch else onBack, scroll = false) {
+    PageScaffold("App exclusions", if (editing) ::closeSearch else ::leave, scroll = false, actions = {
+        if (draft != null) FamilyButton("Apply", { applyChanges(selected) }, kind = ButtonKind.PRIMARY, enabled = !applying)
+    }) {
         DirectorySearch("Search apps", query, editing, { query = it },
             onOpen = { editing = true; requestKeyboard = true }, onClose = ::closeSearch,
             requestKeyboard = requestKeyboard, onKeyboardRequested = { requestKeyboard = false })
@@ -176,8 +239,12 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
             val scroll = if (editing) results else if (outsideOnly) excludedApps else browse
             LazyColumn(Modifier.fillMaxSize().imePadding(), state = scroll,
                 verticalArrangement = Arrangement.spacedBy(UiTokens.rowGap)) {
-                if (!editing) item {
-                    Text("Selected apps connect without VPN.",
+                item {
+                    Text(when {
+                        draft != null -> "Apply changes to update VPN routing."
+                        lockdown -> "Android blocks internet access for excluded apps."
+                        else -> "Selected apps connect without VPN."
+                    },
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -191,16 +258,23 @@ fun AppsPage(apps: List<AppEntry>?, selected: Set<String>, onBack: () -> Unit, o
                     val showPackage = labelCounts.getValue(app.label.lowercase()) > 1 ||
                         (query.isNotBlank() && !app.label.contains(query, true))
                     FamilyRow(RowPlace(index == 0, index == rows.lastIndex), app.label,
-                        if (showPackage) app.pkg.replace(".", ".\u200B") else null, toggle = excluded,
+                        if (showPackage) app.pkg.replace(".", ".\u200B") else null,
+                        modifier = Modifier.semantics {
+                            stateDescription = when {
+                                !excluded -> "Uses VPN"
+                                lockdown -> "Internet blocked"
+                                else -> "Outside VPN"
+                            }
+                        }, toggle = excluded, enabled = !applying,
                         leading = {
                             if (app.icon != null) Image(app.icon, null, Modifier.size(36.dp))
                             else EntryIcon(Glyph.APPS)
-                        }, trailing = { PixelSwitch(excluded) }, onClick = { onChange(app.pkg, !excluded) })
+                        }, trailing = { PixelSwitch(excluded) }, onClick = { select(app.pkg, !excluded) })
                 }
                 if (missing.isNotEmpty()) item { GroupTitle("Not in app list") }
                 itemsIndexed(missing, key = { _, pkg -> pkg }) { index, pkg ->
                     FamilyRow(RowPlace(index == 0, index == missing.lastIndex), pkg.replace(".", ".\u200B"), null,
-                        trailing = { HeaderAction(Glyph.DELETE, "Remove exclusion for $pkg", { onChange(pkg, false) }) })
+                        trailing = { HeaderAction(Glyph.DELETE, "Remove exclusion for $pkg", { if (!applying) select(pkg, false) }) })
                 }
             }
         }
@@ -214,10 +288,21 @@ fun LogPage(lines: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onClear
             HeaderAction(Glyph.CONTENT_COPY, "Copy", onCopy)
             HeaderAction(Glyph.DELETE, "Clear", onClear)
         }
-    }) {
+    }, scroll = false) {
         if (lines.isEmpty()) EmptyState(Glyph.HISTORY, "No events yet", "Connection events will appear here.")
-        else HeroCard(container = Surfaces.card) {
-            Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(UiTokens.rowGap)) {
+            itemsIndexed(lines.asReversed()) { index, line ->
+                val time = line.substringBefore("  ", "")
+                val message = line.substringAfter("  ")
+                val place = RowPlace(index == 0, index == lines.lastIndex)
+                if (LocalDensity.current.fontScale > 1.3f || time.isEmpty()) {
+                    FamilyRow(place, message, time.ifEmpty { null })
+                } else {
+                    FamilyRow(place, message, null, leading = {
+                        Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    })
+                }
+            }
         }
     }
 }
@@ -230,7 +315,18 @@ fun VibrationsContent(
     PageScaffold("Vibration", onBack) {
         MainSwitchBar("Use vibration", enabled, onChange = onEnabled)
         if (!enabled) return@PageScaffold
-        Text(if (shaped) "Patterns tuned for this phone. Tap to preview and save." else "Tap a pattern to preview and save it.",
+        var customize by rememberSaveable { mutableStateOf(false) }
+        FamilyGroup(null, listOf(
+            { FamilyRow(it, "Preview vibration", "Play the protected connection pattern",
+                trailing = { Symbol(Glyph.PLAY_ARROW) },
+                onClick = { onTry(Haptics.Cue.PROTECTED, chosen[Haptics.Cue.PROTECTED] ?: 0) }) },
+            { FamilyRow(it, "Customize patterns", "Connection, pause and button feedback",
+                Modifier.semantics { stateDescription = if (customize) "Expanded" else "Collapsed" },
+                trailing = { Symbol(if (customize) Glyph.EXPAND_LESS else Glyph.EXPAND_MORE) },
+                onClick = { customize = !customize }) },
+        ))
+        if (!customize) return@PageScaffold
+        Text(if (shaped) "Tap a pattern to preview and save it." else "Some patterns may feel alike on this device.",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Haptics.Cue.entries.forEach { cue ->
             HeroCard(container = Surfaces.card) {

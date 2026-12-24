@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.junit.Assert.fail
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -24,7 +26,14 @@ object Goldens {
         val file = File(dir, "$name.png")
         if (System.getProperty("recordGoldens") == "true") {
             dir.mkdirs()
-            file.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // Publish complete images only. Windows may still have the old PNG mapped for reading.
+            val temp = Files.createTempFile(dir.toPath(), name, ".tmp")
+            try {
+                Files.newOutputStream(temp).use { check(small.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
             return
         }
         if (!file.exists()) fail("No golden for $name. Record it with -PrecordGoldens=true and commit it.")

@@ -14,7 +14,6 @@ class App : Application() {
         super.onCreate()
         Health.init(this)
         Vpn.init(this)
-        NetworkRules.register(this) // Android forgets the callback on a restart
     }
 }
 
@@ -25,8 +24,6 @@ class App : Application() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        Widgets.refresh(ctx)
-        if (!Prefs.wantUp(ctx)) return
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try { Vpn.restore(ctx) } finally { pending.finish() }

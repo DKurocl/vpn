@@ -11,6 +11,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+data class Routing(val allowLan: Boolean = false, val bypass: Set<String> = emptySet())
+
 /** Small settings, in one private preferences file. */
 object Prefs {
     private fun p(ctx: Context) = ctx.getSharedPreferences("vpn", Context.MODE_PRIVATE)
@@ -19,12 +21,16 @@ object Prefs {
     fun wantUp(ctx: Context) = p(ctx).getBoolean("want_up", false)
     fun setWantUp(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("want_up", v).apply()
 
-    /** Wi-Fi names where the VPN goes off (NetworkRules). */
-    fun trustedWifi(ctx: Context): Set<String> = p(ctx).getStringSet("trusted_wifi", emptySet())!!.toSet()
-    fun setTrustedWifi(ctx: Context, v: Set<String>) {
-        val edit = p(ctx).edit().putStringSet("trusted_wifi", v)
-        if (v.isEmpty()) edit.remove("off_by_rule")
-        edit.apply()
+    fun tileAdded(ctx: Context) = p(ctx).getBoolean("tile_added", false)
+    fun setTileAdded(ctx: Context, added: Boolean) = p(ctx).edit().putBoolean("tile_added", added).apply()
+
+    /** Keep old name-only rules visible for review, but never use them for a disconnect. */
+    fun legacyWifi(ctx: Context) = p(ctx).getStringSet("trusted_wifi", emptySet()).orEmpty().toSet()
+    fun trustedWifi(ctx: Context) = p(ctx).getStringSet("trusted_points", emptySet()).orEmpty()
+        .mapNotNull(WifiPoint::decode).toSet()
+    fun setTrustedWifi(ctx: Context, points: Set<WifiPoint>, legacy: Set<String>) {
+        p(ctx).edit().putStringSet("trusted_points", points.map { it.key }.toSet())
+            .putStringSet("trusted_wifi", legacy).apply()
     }
     fun protectElsewhere(ctx: Context) = p(ctx).getBoolean("protect_elsewhere", false)
     fun setProtectElsewhere(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("protect_elsewhere", v).apply()
@@ -32,12 +38,14 @@ object Prefs {
     fun offByRule(ctx: Context) = p(ctx).getBoolean("off_by_rule", false)
     fun setOffByRule(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("off_by_rule", v).apply()
 
-    fun allowLan(ctx: Context) = p(ctx).getBoolean("allow_lan", false)
-    fun setAllowLan(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("allow_lan", v).apply()
+    fun routing(ctx: Context) = Routing(
+        p(ctx).getBoolean("allow_lan", false),
+        p(ctx).getStringSet("bypass", emptySet()).orEmpty().toSet(),
+    )
 
-    /** Packages that go around the tunnel. */
-    fun bypass(ctx: Context): Set<String> = p(ctx).getStringSet("bypass", emptySet())!!.toSet()
-    fun setBypass(ctx: Context, v: Set<String>) = p(ctx).edit().putStringSet("bypass", v).apply()
+    fun setRouting(ctx: Context, value: Routing) {
+        p(ctx).edit().putBoolean("allow_lan", value.allowLan).putStringSet("bypass", value.bypass).apply()
+    }
 
     fun askedNotifications(ctx: Context) = p(ctx).getBoolean("asked_notifications", false)
     fun setAskedNotifications(ctx: Context) = p(ctx).edit().putBoolean("asked_notifications", true).apply()
@@ -51,6 +59,7 @@ object Prefs {
     fun usage(ctx: Context, month: String) = p(ctx).getLong("usage_$month", 0L)
     fun usageDay(ctx: Context, day: String) = p(ctx).getLong("day_$day", 0L)
     /** Adds traffic to this month's and today's totals. */
+    @Synchronized
     fun addUsage(ctx: Context, now: Long, bytes: Long) {
         if (bytes <= 0) return
         val month = Usage.monthKey(now)
@@ -96,7 +105,7 @@ object ProfileStore {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             val text = cipher.doFinal(bytes, 1 + iv.size, bytes.size - 1 - iv.size)
             Config.parse(text.inputStream())
-        }.getOrNull()
+        }.onFailure { Vpn.note("Profile unavailable: ${it.javaClass.simpleName}") }.getOrNull()
     }
 
     fun save(ctx: Context, config: Config) {
@@ -117,8 +126,15 @@ object ProfileStore {
     private fun migrate(ctx: Context) {
         val old = legacy(ctx)
         if (old.isEmpty()) return
-        if (!file(ctx).exists()) runCatching { save(ctx, old.first().inputStream().use { Config.parse(it) }) }
-        if (file(ctx).exists()) old.forEach { it.delete() }
+        if (!file(ctx).exists()) {
+            try {
+                save(ctx, old.first().inputStream().use { Config.parse(it) })
+            } catch (e: Exception) {
+                Vpn.note("Profile migration failed: ${e.javaClass.simpleName}")
+                return
+            }
+        }
+        old.forEach { if (!it.delete()) Vpn.note("Couldn't remove old profile") }
     }
 
     private fun key(): SecretKey {

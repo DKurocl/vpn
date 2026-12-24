@@ -93,6 +93,26 @@ object Rates {
 }
 
 object Usage {
+    /** Charge each sample to its own calendar day, even if the write happens after midnight. */
+    class Pending(private val persist: (Long, Long) -> Unit) {
+        private var bytes = 0L
+        private var at = 0L
+        private var day: java.time.LocalDate? = null
+
+        fun add(now: Long, added: Long, zone: ZoneId = ZoneId.systemDefault()) {
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            if (today != day) flush()
+            day = today
+            at = now
+            bytes += added
+        }
+
+        fun flush() {
+            if (bytes > 0) persist(at, bytes)
+            bytes = 0L
+        }
+    }
+
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val d = Instant.ofEpochMilli(epochMs).atZone(zone)
         return "%04d%02d".format(Locale.ROOT, d.year, d.monthValue)
@@ -177,12 +197,10 @@ internal fun exitCountry(code: String?): String? {
 object Ports {
     val FALLBACKS = listOf(443, 53)
 
-    fun ladder(profilePort: Int) = (listOf(profilePort) + FALLBACKS).distinct()
-
-    /** The port to try after [current], or null when every one has been tried. */
-    fun next(profilePort: Int, current: Int): Int? {
-        val l = ladder(profilePort)
-        val i = l.indexOf(current)
-        return if (i < 0) l.first() else l.getOrNull(i + 1)
+    /** A remembered port changes only the order. Every candidate gets one attempt. */
+    fun ladder(profilePort: Int, remembered: Int? = null): List<Int> {
+        val ports = (listOf(profilePort) + FALLBACKS).distinct()
+        return if (remembered == null || remembered !in ports) ports
+        else listOf(remembered) + (ports - remembered)
     }
 }

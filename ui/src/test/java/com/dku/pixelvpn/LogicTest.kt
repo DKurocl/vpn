@@ -23,6 +23,41 @@ class LogicTest {
         assertNotNull(ProfileRules.problem(good.copy(perAppRules = 1)))
     }
 
+    @Test fun onlyRechecksKeepTheRouteAndClearPreviousEvidence() {
+        assertFalse(Health.Check().checking().rechecking)
+        val verified = Health.Check(Health.State.PROTECTED, exitIp = "192.0.2.1", dns = true)
+        val checking = verified.checking().checking()
+        assertTrue(checking.rechecking)
+        assertNull(checking.exitIp)
+        assertNull(checking.dns)
+        assertFalse(checking.ipv4Verified)
+    }
+
+    @Test fun verifyDnsAndIpv6RoutesIndependentlyFromTheExit() {
+        val exit = Health.Check(Health.State.PROTECTED, exitIp = "192.0.2.1", dns = true)
+        val expected = setOf(java.net.InetAddress.getByName("10.0.0.1"))
+        val link = Health.Link(expected, privateDns = true, ipv6Route = true)
+        val verified = Health.checkLink(exit, expected, link)
+        assertEquals(Health.State.PROTECTED, verified.state)
+        assertTrue(verified.dnsConfig!!.contains("Private DNS active"))
+        for (incomplete in listOf(Health.checkLink(exit, emptySet(), link),
+            Health.checkLink(exit, expected, link.copy(dns = emptySet())), Health.checkLink(exit, expected, null),
+            Health.checkLink(exit, expected, link.copy(ipv6Route = false)))) {
+            assertEquals(Health.State.PROBLEM, incomplete.state)
+            assertTrue(incomplete.ipv4Verified)
+            assertFalse(incomplete.unexpectedExit)
+            assertNotNull(incomplete.message)
+        }
+        val mismatch = Health.Check(Health.State.PROBLEM, exitIp = "192.0.2.2", message = "Wrong exit")
+        assertEquals("Wrong exit", Health.checkLink(mismatch, emptySet(), link).message)
+    }
+
+    @Test fun requireAnActualIpv6ExitInTheTrace() {
+        assertEquals("2001:db8::1", Health.ipv6Exit("ip=2001:db8::1\nloc=GB"))
+        for (body in listOf(null, "OK", "ip=192.0.2.1", "ip=example.com", "ip=:::",
+            "ip=::1\nip=::2")) assertNull(Health.ipv6Exit(body))
+    }
+
     @Test fun ipv4LiteralsOnly() {
         assertTrue(ProfileRules.isIpv4("1.2.3.4"))
         assertFalse(ProfileRules.isIpv4("256.1.1.1"))
@@ -191,6 +226,20 @@ class LogicTest {
         assertEquals(Status.Kind.SETUP, Status.of(Vpn.Phase.NO_PROFILE, Health.State.IDLE))
     }
 
+    @Test fun verificationHasALimitedLifetimeAndAStaleTunnelStaysOn() {
+        val verified = Health.Check(Health.State.PROTECTED, elapsedAt = 12_000L)
+        assertFalse(verified.expired(611_999))
+        assertTrue(verified.expired(612_000))
+        assertTrue(verified.expired(11_999))
+        assertFalse(Health.Check(Health.State.CHECKING).expired(612_000))
+        val stale = Status.of(Vpn.Phase.ON, Health.State.STALE)
+        assertEquals(Status.Kind.STALE, stale)
+        assertTrue(Status.acceptsSwitch(stale, false))
+        assertEquals("VPN on", Status.short(stale))
+        assertFalse(Health.Check(Health.State.PROBLEM).unexpectedExit)
+        assertTrue(Health.Check(Health.State.PROBLEM, exitIp = "192.0.2.2").unexpectedExit)
+    }
+
     @Test fun delayedSwitchRequestsRespectTheCurrentState() {
         assertFalse(Status.acceptsSwitch(Status.Kind.PAUSING, true))
         assertFalse(Status.acceptsSwitch(Status.Kind.PAUSING, false))
@@ -204,6 +253,19 @@ class LogicTest {
         assertTrue(Status.acceptsSwitch(Status.Kind.PROBLEM, false))
     }
 
+    @Test fun bufferedTrafficStaysInItsOriginalMonth() {
+        val saved = mutableListOf<Pair<String, Long>>()
+        val zone = ZoneId.of("Europe/Kyiv")
+        val midnight = java.time.LocalDate.of(2027, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val pending = Usage.Pending { at, bytes -> saved += Usage.dayKey(at, zone) to bytes }
+        pending.add(midnight - 30_000, 8, zone)
+        pending.add(midnight - 1, 12, zone)
+        pending.add(midnight, 15, zone)
+        pending.flush()
+        pending.flush()
+        assertEquals(listOf("20261231" to 20L, "20270101" to 15L), saved)
+    }
+
     @Test fun lastThirtyDaysEndToday() {
         val kyiv = ZoneId.of("Europe/Kyiv")
         val days = Usage.lastDays(1_794_484_800_000L, 30, kyiv)
@@ -215,9 +277,10 @@ class LogicTest {
 
     @Test fun portsFallBackTo443Then53ThenGiveUp() {
         assertEquals(listOf(51820, 443, 53), Ports.ladder(51820))
-        assertEquals(443, Ports.next(51820, 51820))
-        assertEquals(53, Ports.next(51820, 443))
-        assertNull(Ports.next(51820, 53))
+        assertEquals(listOf(53, 51820, 443), Ports.ladder(51820, 53))
+        assertEquals(listOf(443, 51820, 53), Ports.ladder(51820, 443))
+        assertEquals(listOf(51820, 443, 53), Ports.ladder(51820, 12345))
+        assertEquals(listOf(53, 443), Ports.ladder(443, 53))
         // A profile already on 443 does not try it twice.
         assertEquals(listOf(443, 53), Ports.ladder(443))
     }

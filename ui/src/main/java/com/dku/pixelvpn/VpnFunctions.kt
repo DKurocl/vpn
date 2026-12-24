@@ -25,10 +25,11 @@ abstract class VpnFunctions : AppFunctionService() {
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     suspend fun setVpn(on: Boolean): String {
-        if (Vpn.phase.value == Vpn.Phase.NO_PROFILE) return "The VPN has no profile yet. Open the VPN app to import it."
+        if (Vpn.phase.first { it != Vpn.Phase.LOADING } == Vpn.Phase.NO_PROFILE) return "The VPN has no profile yet. Open the VPN app to import it."
         if (on && Vpn.permissionIntent(this) != null) return "Open the VPN app once and allow it to run a VPN."
         if (!Vpn.turn(on)) return Vpn.error.value ?: "The VPN couldn't change state."
         if (!on) return "VPN is off."
+        Health.refreshIfNeeded()
         val check = withTimeoutOrNull(12_000) { Health.check.first { it.state == Health.State.PROTECTED || it.state == Health.State.PROBLEM } }
         return describe(check)
     }
@@ -40,6 +41,7 @@ abstract class VpnFunctions : AppFunctionService() {
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     fun getVpnStatus(): VpnStatus {
+        Health.refreshIfNeeded()
         val check = Health.check.value
         val kind = Status.of(Vpn.phase.value, check.state)
         return VpnStatus(
@@ -47,6 +49,7 @@ abstract class VpnFunctions : AppFunctionService() {
             location = if (kind.on) check.place.orEmpty() else "",
             exitIp = if (kind.on) check.exitIp.orEmpty() else "",
             summary = when (kind) {
+                Status.Kind.LOADING -> "Reading VPN settings."
                 Status.Kind.PAUSED -> "VPN is paused."
                 Status.Kind.PAUSING -> "VPN is pausing."
                 Status.Kind.CONNECTING -> "VPN is connecting."

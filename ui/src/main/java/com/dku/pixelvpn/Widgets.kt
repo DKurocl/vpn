@@ -1,5 +1,6 @@
 package com.dku.pixelvpn
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.text.format.DateFormat
 import android.util.SizeF
 import android.widget.RemoteViews
+import com.dku.pixelvpn.Status.busy
 import com.dku.pixelvpn.Status.stopping
 import com.dku.pixelvpn.Status.switchOn
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,8 @@ import java.util.Date
 class VpnWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.refresh(ctx)
 
+    override fun onDeleted(ctx: Context, ids: IntArray) = Widgets.refresh(ctx)
+
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
         val on = when (intent.action) {
@@ -36,7 +40,9 @@ class VpnWidget : AppWidgetProvider() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                Vpn.turnFromSwitch(on)
+                if (on || !ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+                    Vpn.turnFromSwitch(on)
+                }
                 Widgets.refresh(ctx)
             } finally { pending.finish() }
         }
@@ -49,10 +55,14 @@ class VpnWidget : AppWidgetProvider() {
 }
 
 object Widgets {
+    private val _count = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val count: kotlinx.coroutines.flow.StateFlow<Int> = _count
+
     @Synchronized
     fun refresh(ctx: Context) {
         val manager = AppWidgetManager.getInstance(ctx) ?: return
         val ids = manager.getAppWidgetIds(ComponentName(ctx, VpnWidget::class.java))
+        _count.value = ids.size
         if (ids.isEmpty()) return
         manager.updateAppWidget(ids, views(ctx))
     }
@@ -107,17 +117,17 @@ object Widgets {
         val check = state.check
         fun pausedUntil() = "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
         setCompoundButtonChecked(R.id.w_button, k.switchOn)
-        setBoolean(R.id.w_button, "setEnabled", !k.stopping)
+        setBoolean(R.id.w_button, "setEnabled", !k.busy)
         setImageViewResource(R.id.w_glyph, when {
             k == Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
             k == Status.Kind.PROTECTED -> R.drawable.ic_tile
-            k == Status.Kind.CHECKING || k == Status.Kind.CONNECTING -> R.drawable.ic_tile_off_still
+            k == Status.Kind.STALE || k == Status.Kind.CHECKING || k == Status.Kind.CONNECTING -> R.drawable.ic_tile_off_still
             k == Status.Kind.PAUSED || k == Status.Kind.PAUSING -> R.drawable.w_glyph_pause
             else -> R.drawable.w_glyph_power
         })
         val (disc, glyph) = when {
             k == Status.Kind.PROTECTED -> R.color.w_good to R.color.w_on_good
-            k == Status.Kind.PAUSED || (k == Status.Kind.PROBLEM && check.portal) -> R.color.w_warn to R.color.w_on_warn
+            k == Status.Kind.PAUSED || (k == Status.Kind.PROBLEM && !check.unexpectedExit) -> R.color.w_warn to R.color.w_on_warn
             k == Status.Kind.PROBLEM -> R.color.w_bad to R.color.w_on_bad
             k.switchOn -> R.color.w_on to R.color.w_on_on
             else -> R.color.w_off to R.color.w_on_off
@@ -139,9 +149,11 @@ object Widgets {
                 compact && k == Status.Kind.PROTECTED -> check.transport ?: check.place ?: month
                 compact && k == Status.Kind.PAUSED -> DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
                 compact && k == Status.Kind.SETUP -> "Import"
+                k == Status.Kind.LOADING -> ""
                 k == Status.Kind.CONNECTING -> "Tap to cancel"
                 k.stopping -> "Please wait"
                 k == Status.Kind.OFF && state.offByRule -> "Trusted Wi-Fi"
+                k == Status.Kind.STALE -> "Check route"
                 compact && k != Status.Kind.PROBLEM -> month
                 k == Status.Kind.PROTECTED -> check.place ?: check.transport ?: "$month this month"
                 k == Status.Kind.PROBLEM -> check.message ?: "Check the connection"
@@ -157,6 +169,8 @@ object Widgets {
             else -> ""
         })
         setTextViewText(R.id.w_subtitle, when {
+            k == Status.Kind.LOADING -> ""
+            k == Status.Kind.STALE -> "Open VPN to check the route"
             k == Status.Kind.CHECKING -> "Verifying the route"
             k == Status.Kind.CONNECTING -> "Reaching your server"
             k.stopping -> "Closing the tunnel"
