@@ -8,27 +8,35 @@
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
-IFACE=$(wg show interfaces | awk '{print $1}')
-[ -n "$IFACE" ] || { echo "No WireGuard interface is up."; exit 1; }
+interfaces=$(wg show interfaces)
+read -r -a tunnels <<< "$interfaces"
+[ "${#tunnels[@]}" = 1 ] || { echo "Expected exactly one WireGuard interface." >&2; exit 1; }
+IFACE=${tunnels[0]}
 PORT=$(wg show "$IFACE" listen-port)
-NIC=$(ip route show default | awk '{print $5; exit}')
+[[ "$PORT" =~ ^[1-9][0-9]*$ ]] && (( PORT <= 65535 )) || { echo "Invalid listen port." >&2; exit 1; }
+NIC=$(ip -4 route show default | awk '{for (i=1; i<NF; i++) if ($i=="dev") print $(i+1)}' | sort -u)
+[[ -n "$NIC" && "$NIC" != *$'\n'* ]] || { echo "Expected one default IPv4 interface." >&2; exit 1; }
 echo "WireGuard $IFACE listens on UDP $PORT; public interface $NIC."
 
 for p in 443 53; do
+  [ "$p" != "$PORT" ] || continue
+  listeners=$(ss -H -lun "sport = :$p" | awk '$4 !~ /^127\./ && $4 !~ /^\[::1\]/')
+  [ -z "$listeners" ] || { echo "UDP $p is already in use. No rules changed." >&2; exit 1; }
+done
+if ! command -v netfilter-persistent >/dev/null; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent
+fi
+
+for p in 443 53; do
+  [ "$p" != "$PORT" ] || continue
   # Redirect incoming UDP $p on the public interface to WireGuard's port.
   iptables -t nat -C PREROUTING -i "$NIC" -p udp --dport "$p" -j REDIRECT --to-ports "$PORT" 2>/dev/null ||
     iptables -t nat -A PREROUTING -i "$NIC" -p udp --dport "$p" -j REDIRECT --to-ports "$PORT"
-  # Oracle's Ubuntu image rejects unknown ports in INPUT; allow these before its REJECT rule.
-  iptables -C INPUT -i "$NIC" -p udp --dport "$p" -j ACCEPT 2>/dev/null ||
-    iptables -I INPUT 1 -i "$NIC" -p udp --dport "$p" -j ACCEPT
 done
+# INPUT sees the destination port after PREROUTING.
 iptables -C INPUT -i "$NIC" -p udp --dport "$PORT" -j ACCEPT 2>/dev/null ||
   iptables -I INPUT 1 -i "$NIC" -p udp --dport "$PORT" -j ACCEPT
 
 # Keep the rules after a reboot.
-if command -v netfilter-persistent >/dev/null; then
-  netfilter-persistent save
-else
-  DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent >/dev/null && netfilter-persistent save
-fi
+netfilter-persistent save
 echo "Done. WireGuard now also answers on UDP 443 and 53 (after the Oracle security list rule)."
