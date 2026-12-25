@@ -69,8 +69,10 @@ object Prefs {
 
     /** Until when the VPN is paused (wall clock), 0 when it is not. */
     fun pauseUntil(ctx: Context) = p(ctx).getLong("pause_until", 0L)
-    fun setPause(ctx: Context, until: Long, wantUp: Boolean) {
-        p(ctx).edit().putLong("pause_until", until).putBoolean("want_up", wantUp).apply()
+    fun networkPause(ctx: Context) = p(ctx).getBoolean("pause_on_network", false)
+    fun setPause(ctx: Context, until: Long, wantUp: Boolean, networkOnly: Boolean = false) {
+        p(ctx).edit().putLong("pause_until", until).putBoolean("want_up", wantUp)
+            .putBoolean("pause_on_network", networkOnly).apply()
     }
 
     /** The fallback port that last worked, or null for the profile's own. */

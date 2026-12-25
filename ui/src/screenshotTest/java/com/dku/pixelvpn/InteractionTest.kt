@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.NotificationManager
 import android.app.StatusBarManager
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.CheckBox
@@ -19,6 +21,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import ua.olex.family.FamilyTheme
 
 class InteractionTest : GalleryFixture() {
@@ -91,11 +95,13 @@ class InteractionTest : GalleryFixture() {
 
     @Test fun turningOffClearsBothTheDeadlineAndBootRestore() {
         val ctx = compose.activity
-        Prefs.setPause(ctx, NOW + 300_000, wantUp = true)
+        Prefs.setPause(ctx, NOW + 300_000, wantUp = true, networkOnly = true)
+        assertEquals(true, Prefs.networkPause(ctx))
         assertEquals(NOW + 300_000, Prefs.pauseUntil(ctx))
         assertEquals(true, Prefs.wantUp(ctx))
         Prefs.setPause(ctx, 0L, wantUp = false)
         assertEquals(0L, Prefs.pauseUntil(ctx))
+        assertEquals(false, Prefs.networkPause(ctx))
         assertEquals(false, Prefs.wantUp(ctx))
     }
 
@@ -217,7 +223,7 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme {
                 HomeScreen(HomeState(state, protectedCheck, live, now = NOW, pauseUntil = NOW + duration * 60_000L),
                     onDetails = { error("Pause must not open usage") },
-                    onPause = { duration = it; state = Status.Kind.PAUSED },
+                    onPause = { duration = it.minutes; state = Status.Kind.PAUSED },
                     onUseVpn = { commands += it; state = if (it) Status.Kind.PROTECTED else Status.Kind.OFF })
             }
         }
@@ -352,13 +358,58 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { assertEquals(1, checks) }
     }
 
+    @Test fun networkPauseIgnoresVpnAndSameNetworkAndReleasesBothCallbacks() {
+        val ctx = compose.activity
+        val manager = shadowOf(ctx.getSystemService(ConnectivityManager::class.java))
+        val callbacks = manager.networkCallbacks.toSet()
+        val intents = manager.networkCallbackPendingIntents.toSet()
+        val wifi = ShadowNetwork.newInstance(101)
+        val data = ShadowNetwork.newInstance(102)
+        val physical = ShadowNetworkCapabilities.newInstance()
+        shadowOf(physical).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        val vpn = ShadowNetworkCapabilities.newInstance()
+        shadowOf(vpn).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        var changes = 0
+        check(NetworkRules.watchPause(ctx, wifi) { changes++ })
+        try {
+            val monitor = (manager.networkCallbacks - callbacks).single()
+            check(manager.networkCallbackPendingIntents.isNotEmpty())
+            monitor.onCapabilitiesChanged(wifi, physical)
+            monitor.onCapabilitiesChanged(data, vpn)
+            assertEquals(0, changes)
+            monitor.onCapabilitiesChanged(data, physical)
+            assertEquals(1, changes)
+        } finally {
+            NetworkRules.stopWatchingPause(ctx)
+        }
+        assertEquals(callbacks, manager.networkCallbacks)
+        assertEquals(intents, manager.networkCallbackPendingIntents)
+    }
+
+    @Test fun networkPauseUsesItsOwnActionAndDeadline() {
+        var option by mutableStateOf<PauseOption?>(null)
+        compose.setContent {
+            FamilyTheme {
+                HomeScreen(HomeState(if (option == null) Status.Kind.PROTECTED else Status.Kind.PAUSED,
+                    now = NOW, pauseUntil = NOW + 3_600_000, networkPause = option == PauseOption.NETWORK),
+                    onPause = { option = it })
+            }
+        }
+        compose.onNodeWithText("Pause").performClick()
+        compose.onNodeWithText("This network (up to 1 hour)").performClick()
+        compose.runOnIdle { assertEquals(PauseOption.NETWORK, option) }
+        compose.onNodeWithText("Resumes on network change", substring = true).assertExists()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Resume")
+        compose.onNodeWithText("Stay off").assertIsEnabled()
+    }
+
     @Test fun pauseAndResume() {
         var minutes by mutableIntStateOf(0)
         compose.setContent {
             FamilyTheme {
                 val kind = if (minutes == 0) Status.Kind.PROTECTED else Status.Kind.PAUSED
                 HomeScreen(HomeState(kind, protectedCheck, now = NOW, pauseUntil = NOW + minutes * 60_000),
-                    onPause = { minutes = it }, onUseVpn = { if (it) minutes = 0 })
+                    onPause = { minutes = it.minutes }, onUseVpn = { if (it) minutes = 0 })
             }
         }
         compose.onNodeWithText("Pause").performClick()

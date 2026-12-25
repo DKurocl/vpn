@@ -24,7 +24,8 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 - **Live numbers.** Download and upload speed, time connected, this session and this month
   on this phone, a timestamped one-minute traffic graph and 30 days of usage.
 - **Apps that skip the VPN.** Choose exceptions by app name or package. While connected,
-  select apps and tap Apply to rebuild the tunnel once. Outside VPN also lets you
+  select apps and tap Apply to rebuild the tunnel once. Failed changes stay selected
+  for retry. Outside VPN also lets you
   remove saved exclusions for apps that no longer appear in the launcher.
 - **Allow local network.** Router, printer and TV stay reachable while connected.
 - **Trusted Wi-Fi.** Each rule matches a validated Wi-Fi connection by name, access
@@ -33,6 +34,9 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
   can hide Wi-Fi details in the background. Unknown connections cannot turn off the VPN.
   Network identifiers can be imitated. Keep the trusted list empty for continuous use.
 - **Pause.** 5, 15 or 60 minutes, counting down in the status bar (Live Update), back on by itself.
+  This network pauses until the default network changes, for up to an hour. No Wi-Fi
+  identifier is saved. If Android restarts the process, the app resumes protection
+  because it can no longer confirm the original network.
   Resume is the main button while paused. Stay off beside the timer cancels automatic
   resume. On hotel and station Wi-Fi the app
   detects the sign-in page and offers "Pause to sign in". Android's Block connections

@@ -20,7 +20,7 @@ android {
         targetSdk = 37
         // CI run numbers only grow, so every CI build installs over the previous one.
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.plus(100) ?: 4
-        versionName = "1.13.0"
+        versionName = "1.14.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep the CI emulator ABI unless explicitly building for a physical Pixel.
         ndk {

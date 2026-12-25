@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
@@ -98,12 +99,46 @@ object NetworkRules {
 
     @Volatile private var monitoring = false
 
-    /** Watches networks while any rule is set; called at start and whenever a rule changes. */
+    private var pauseMonitor: ConnectivityManager.NetworkCallback? = null
+
+    // A standby cellular network is not a change of default route. The PendingIntent
+    // also wakes the app on network availability if this process is gone.
+    @Synchronized
+    fun watchPause(ctx: Context, original: Network, onChange: () -> Unit): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (network != original && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) onChange()
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (e: RuntimeException) {
+            Vpn.note("Pause monitoring unavailable: " + e.javaClass.simpleName)
+            return false
+        }
+        pauseMonitor = callback
+        register(ctx)
+        if (monitoring) return true
+        stopWatchingPause(ctx)
+        return false
+    }
+
+    @Synchronized
+    fun stopWatchingPause(ctx: Context) {
+        val callback = pauseMonitor ?: return
+        pauseMonitor = null
+        ctx.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+        register(ctx)
+    }
+
+    /** Watches networks while any rule or a network pause is active. */
     @Synchronized
     fun register(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
         monitoring = false
-        if (!active(ctx)) {
+        if (!active(ctx) && pauseMonitor == null) {
             try {
                 cm.unregisterNetworkCallback(intent(ctx))
             } catch (e: IllegalArgumentException) {

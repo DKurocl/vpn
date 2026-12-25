@@ -40,6 +40,7 @@ data class HomeState(
     val offByRule: Boolean = false,
     val lockdown: Boolean = false,
     val unreadableProfile: Boolean = false,
+    val networkPause: Boolean = false,
 )
 
 @Composable
@@ -59,7 +60,7 @@ fun HomeScreen(
     s: HomeState,
     onUseVpn: (Boolean) -> Unit = {}, onStayOff: () -> Unit = { onUseVpn(false) }, onImport: () -> Unit = {}, onSettings: () -> Unit = {},
     onDetails: () -> Unit = {}, onDismissError: () -> Unit = {},
-    onPause: (Int) -> Unit = {}, onCheck: () -> Unit = {},
+    onPause: (PauseOption) -> Unit = {}, onCheck: () -> Unit = {},
     onApps: () -> Unit = {}, onNetworks: () -> Unit = {},
     opening: State<Float>? = null,
 ) {
@@ -106,7 +107,7 @@ fun HomeScreen(
                 when {
                     failure != null -> FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
                     s.kind == Kind.PROBLEM && s.check.portal && !s.lockdown ->
-                        FamilyButton("Pause to sign in", { onPause(5) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
+                        FamilyButton("Pause to sign in", { onPause(PauseOption.FIVE) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
                     s.kind == Kind.PROBLEM || s.kind == Kind.STALE -> FamilyButton("Check again", onCheck, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
                 }
             }
@@ -150,7 +151,7 @@ private fun ProfileHelp() {
 }
 
 @Composable
-private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (Int) -> Unit) {
+private fun ConnectionSummary(s: HomeState, details: () -> Unit, pause: (PauseOption) -> Unit) {
     val active = s.kind.on
     val cs = MaterialTheme.colorScheme
     val live = s.live.takeIf { active }
@@ -222,11 +223,12 @@ private fun subtitle(s: HomeState): String = when (s.kind) {
     Kind.PROBLEM -> if (s.check.portal && s.lockdown) "Android blocks connections without VPN. Check your VPN settings to sign in."
         else if (s.check.portal) "Pause for 5 minutes to open the sign-in page. VPN resumes automatically."
         else s.check.message ?: "Your route could not be verified."
-    Kind.PAUSED -> "Resumes at ${localTime(s.pauseUntil)}"
+    Kind.PAUSED -> if (s.networkPause) "Resumes on network change or at " + localTime(s.pauseUntil)
+        else "Resumes at ${localTime(s.pauseUntil)}"
 }
 
 @Composable
-private fun PauseButton(pausing: Boolean, onPause: (Int) -> Unit) {
+private fun PauseButton(pausing: Boolean, onPause: (PauseOption) -> Unit) {
     var open by remember(pausing) { mutableStateOf(false) }
     BoxWithConstraints {
         val scale = LocalDensity.current.fontScale
@@ -239,9 +241,8 @@ private fun PauseButton(pausing: Boolean, onPause: (Int) -> Unit) {
         } else {
             HeaderAction(Glyph.PAUSE, "Pause VPN", { open = true }, filled = true)
         }
-        FamilyMenu(open, { open = false }, listOf("5 minutes", "15 minutes", "1 hour")) { index ->
-            open = false
-            onPause(listOf(5, 15, 60)[index])
+        FamilyMenu(open, { open = false }, PauseOption.entries.map { it.label }) { index ->
+            onPause(PauseOption.entries[index])
         }
     }
 }

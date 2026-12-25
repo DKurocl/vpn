@@ -72,7 +72,7 @@ object Widgets {
         val check = Health.check.value
         val state = HomeState(Status.of(Vpn.phase.value, check.state), check,
             monthBytes = Prefs.usage(ctx, Usage.monthKey(System.currentTimeMillis())), pauseUntil = Prefs.pauseUntil(ctx),
-            offByRule = Prefs.offByRule(ctx))
+            offByRule = Prefs.offByRule(ctx), networkPause = Prefs.networkPause(ctx))
         return layouts(ctx, state, click(ctx, state.kind))
     }
 
@@ -115,7 +115,7 @@ object Widgets {
     ) = RemoteViews(ctx.packageName, layout).apply {
         val k = state.kind
         val check = state.check
-        fun pausedUntil() = "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
+        fun pausedUntil() = if (state.networkPause) "This network only" else "Paused until " + DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
         setCompoundButtonChecked(R.id.w_button, k.switchOn)
         setBoolean(R.id.w_button, "setEnabled", !k.busy)
         setImageViewResource(R.id.w_glyph, when {
@@ -147,6 +147,7 @@ object Widgets {
         if (layout == R.layout.widget_wide) {
             setTextViewText(R.id.w_subtitle, when {
                 compact && k == Status.Kind.PROTECTED -> check.transport ?: check.place ?: month
+                compact && k == Status.Kind.PAUSED && state.networkPause -> "This network"
                 compact && k == Status.Kind.PAUSED -> DateFormat.getTimeFormat(ctx).format(Date(state.pauseUntil))
                 compact && k == Status.Kind.SETUP -> "Import"
                 k == Status.Kind.LOADING -> ""

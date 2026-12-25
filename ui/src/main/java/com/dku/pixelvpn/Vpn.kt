@@ -122,6 +122,9 @@ object Vpn {
                         else -> Phase.OFF
                     }
                     NetworkRules.register(app)
+                    // A process restart loses the original network identity. Resume under
+                    // the same lock before accepting a new command or trusting any network.
+                    if (profile != null && Prefs.networkPause(app)) resumeLocked()
                 }
             }
             if (Prefs.offByRule(app)) applyNetworkRules()
@@ -273,17 +276,30 @@ object Vpn {
 
     // ---- pause ------------------------------------------------------------------------------
 
-    /** Off for [minutes], then back on by itself; Android's Always-on waits too. */
-    suspend fun pause(minutes: Int) = lock.withLock {
+    suspend fun pause(option: PauseOption) = lock.withLock {
         withContext(Dispatchers.IO) {
             if (_phase.value != Phase.ON) return@withContext
-            if (!stopTunnel(pausing = true)) return@withContext
-            val until = System.currentTimeMillis() + minutes * 60_000L
-            Prefs.setPause(app, until, wantUp = true)
+            if (systemSettings()?.second != false) {
+                _error.value = "Check Android VPN settings before pausing. VPN is still on."
+                return@withContext
+            }
+            val until = System.currentTimeMillis() + option.minutes * 60_000L
+            if (option == PauseOption.NETWORK) {
+                val original = Health.physicalNetwork()
+                if (original == null || !NetworkRules.watchPause(app, original) { scope.launch { resume(until) } }) {
+                    _error.value = "Can't monitor this network. VPN is still on."
+                    return@withContext
+                }
+            }
+            if (!stopTunnel(pausing = true)) {
+                NetworkRules.stopWatchingPause(app)
+                return@withContext
+            }
+            Prefs.setPause(app, until, wantUp = true, networkOnly = option == PauseOption.NETWORK)
             PauseReceiver.schedule(app, until)
             Notices.showPause(app, until)
             _phase.value = Phase.PAUSED
-            note("Paused for $minutes min")
+            note("Paused: " + option.label)
             stopped()
         }
     }
@@ -297,7 +313,10 @@ object Vpn {
 
     /** The pause ended (on time, or "Resume now"). */
     suspend fun resume(manualUntil: Long?) = lock.withLock {
-        if (!pauseCanEnd(Prefs.pauseUntil(app), System.currentTimeMillis(), manualUntil)) return@withLock
+        if (pauseCanEnd(Prefs.pauseUntil(app), System.currentTimeMillis(), manualUntil)) resumeLocked()
+    }
+
+    private suspend fun resumeLocked() {
         if (permissionIntent(app) != null) {
             endPause(wantUp = false)
             _phase.value = Phase.OFF
@@ -313,6 +332,7 @@ object Vpn {
 
     private fun endPause(wantUp: Boolean) {
         Prefs.setPause(app, 0L, wantUp)
+        NetworkRules.stopWatchingPause(app)
         PauseReceiver.cancel(app)
         Notices.hidePause(app)
     }
@@ -553,6 +573,13 @@ object Vpn {
             !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
     }
+}
+
+enum class PauseOption(val label: String, val minutes: Int) {
+    FIVE("5 minutes", 5),
+    FIFTEEN("15 minutes", 15),
+    HOUR("1 hour", 60),
+    NETWORK("This network (up to 1 hour)", 60),
 }
 
 /** Alarms wait for the current deadline. A notification belongs only to the pause that created it. */

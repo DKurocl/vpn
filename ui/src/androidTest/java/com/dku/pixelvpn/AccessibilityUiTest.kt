@@ -33,6 +33,9 @@ class AccessibilityUiTest {
         HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Wi-Fi", portal = true, message = "This Wi-Fi wants you to sign in first."), live, now = now))
     }
     @Test fun paused() = check { HomeScreen(HomeState(Status.Kind.PAUSED, now = now, pauseUntil = now + 900_000)) }
+    @Test fun networkPause() = check {
+        HomeScreen(HomeState(Status.Kind.PAUSED, now = now, pauseUntil = now + 3_600_000, networkPause = true))
+    }
     @Test fun details() = check { DetailsPage(HomeState(Status.Kind.PROTECTED, ok, live, 48_000_000_000, now = now, days = days, port = 443), {}, {}) }
     @Test fun settings() = check { SettingsPage(SettingsState(system = true to true, server = "141.147.10.20:51820", version = "1.1.0"), {}) }
     @Test fun apps() = check {

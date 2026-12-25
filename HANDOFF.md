@@ -25,7 +25,7 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - Nothing animates or polls at rest: counters every second only while the app is open, every 30 s otherwise
   while the tunnel is up; the shape turns only while connecting.
 
-- Pause keeps "want up" so a reboot during a pause still resumes; Always-on waits while paused.
+- Timed pause keeps "want up" so a reboot during a pause still resumes; Always-on waits while paused.
 - After a successful handshake, try that port first next time. Fall back to the
   profile port, 443 and 53 in order, skipping duplicates. Only advance on a validated network.
 - A verified exit expires after ten minutes. In the background, clear the check
@@ -50,6 +50,8 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
   check only when the route is verified. Pause is in the connection summary.
+  The network pause watches the default non-VPN route and has a one-hour deadline.
+  Process restart ends it early. Never turn a one-time pause into a trusted Wi-Fi rule.
   The central control, tile and widget resume in one tap. Stay off beside the timer
   and the notification action both check the current pause deadline.
 - `Tile.kt` supplies resting icons for first display and reduced motion. The shade host

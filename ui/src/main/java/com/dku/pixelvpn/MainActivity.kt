@@ -304,6 +304,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
     val home = HomeState(kind, check, live, month, error, now, pauseUntil, days,
         fallbackPort, routing.bypass.size, routing.allowLan, trusted.size, protectElsewhere,
         lockdown = system?.second == true, unreadableProfile = unreadableProfile,
+        networkPause = remember(phase) { phase == Vpn.Phase.PAUSED && Prefs.networkPause(ctx) },
         offByRule = phase == Vpn.Phase.OFF && trusted.isNotEmpty() && Prefs.offByRule(ctx))
     var connectedWifi by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleResumeEffect(route, phase) {
@@ -333,7 +334,7 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                     onStayOff = { scope.launch { Vpn.stayOff(pauseUntil) } },
                     onImport = ::importProfile, onSettings = { open(Page.SETTINGS) },
                     onDetails = { open(Page.DETAILS) }, onDismissError = Vpn::clearError,
-                    onPause = { m -> askNotificationsOnce(); scope.launch { Vpn.pause(m) } },
+                    onPause = { option -> askNotificationsOnce(); scope.launch { Vpn.pause(option) } },
                     onCheck = Health::check,
                     onApps = { open(Page.APPS) }, onNetworks = { open(Page.NETWORKS) },
                 )

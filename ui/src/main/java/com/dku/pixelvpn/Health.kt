@@ -118,12 +118,16 @@ object Health {
             }
         }
 
+        val network get() = last?.network
         fun clear() { last = null; link = null }
     }
 
     // The default VPN Network can stay unchanged when the physical Wi-Fi changes.
     private val networks = Monitor()
     private val physical = Monitor()
+
+    @Synchronized
+    fun physicalNetwork(): Network? = physical.network
 
     fun init(ctx: Context) { app = ctx.applicationContext }
 

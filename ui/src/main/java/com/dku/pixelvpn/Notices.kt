@@ -52,7 +52,7 @@ object Notices {
         val b = Notification.Builder(ctx, PAUSE_CHANNEL)
             .setSmallIcon(R.drawable.w_glyph_pause)
             .setContentTitle("VPN paused")
-            .setContentText("Back on at $at")
+            .setContentText(if (Prefs.networkPause(ctx)) "Back on when the network changes or at $at" else "Back on at $at")
             .setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .setWhen(until).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
