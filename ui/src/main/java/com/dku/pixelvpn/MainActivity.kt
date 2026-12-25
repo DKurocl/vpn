@@ -409,9 +409,9 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                         value = withContext(Dispatchers.IO) { launchableApps(ctx) }
                     }
                     AppsPage(apps, routing.bypass, ::back, lockdown = system?.second == true, batch = kind.on) { selected ->
-                        if (!Vpn.updateRouting { it.copy(bypass = selected) }) {
-                            show(Vpn.error.value ?: "Couldn't apply exclusions.")
-                        }
+                        val applied = Vpn.updateRouting { it.copy(bypass = selected) }
+                        if (!applied) show(Vpn.error.value ?: "Couldn't apply exclusions.")
+                        applied
                     }
                 }
                 Page.LOG -> {

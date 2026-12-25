@@ -383,7 +383,7 @@ class InteractionTest : GalleryFixture() {
         var excluded by mutableStateOf(setOf<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(listOf(app), excluded, {}) { excluded = it }
+                AppsPage(listOf(app), excluded, {}) { excluded = it; true }
             }
         }
         compose.onNodeWithText("Search apps").performClick()
@@ -405,7 +405,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(setOf("old.app", "two.app"))
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { selected = it }
+                AppsPage(apps, selected, {}) { selected = it; true }
             }
         }
         compose.onNodeWithText("one.\u200Bapp").assertIsOff()
@@ -469,11 +469,14 @@ class InteractionTest : GalleryFixture() {
     @Test fun lockdownExplainsBlockedAppsAndSwitches() {
         compose.setContent {
             FamilyTheme {
-                AppsPage(listOf(AppEntry("sample", "Example", null)), setOf("sample"), {}, lockdown = true) { }
+                AppsPage(listOf(AppEntry("sample", "Example", null)), setOf("sample"), {}, lockdown = true, batch = true) { true }
             }
         }
         compose.onNodeWithText("Android blocks internet access for excluded apps.").assertExists()
-        compose.onNodeWithText("Example").assertIsOn().assert(hasStateDescription("Internet blocked"))
+        compose.onNodeWithText("Example").assertIsOn().assert(hasStateDescription("Internet blocked")).performClick()
+        compose.onNodeWithText("Example").assertIsOff().assert(hasStateDescription("Will use VPN after Apply"))
+        compose.onNodeWithText("Apply").assertIsEnabled()
+        compose.onNodeWithText("Android blocks internet access for excluded apps.").assertIsDisplayed()
     }
 
     @Test fun offHidesChecksAndSessionData() {
@@ -513,7 +516,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { selected = it }
+                AppsPage(apps, selected, {}) { selected = it; true }
             }
         }
         val second = compose.onNodeWithText("Birch")
@@ -529,7 +532,7 @@ class InteractionTest : GalleryFixture() {
         assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
     }
 
-    @Test fun activeExclusionsApplyOnceAndRestoreOnFailure() {
+    @Test fun failedExclusionsKeepDraftForRetryAndDiscard() {
         val apps = listOf("Aster", "Birch").map { AppEntry("test.$it", it, null) }
         var selected by mutableStateOf(emptySet<String>())
         val changes = mutableListOf<Set<String>>()
@@ -537,7 +540,9 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme {
                 AppsPage(apps, selected, {}, batch = true) {
                     changes += it
-                    if (changes.size == 1) selected = it
+                    val success = changes.size != 2
+                    if (success) selected = it
+                    success
                 }
             }
         }
@@ -548,13 +553,19 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { assertEquals(listOf(setOf("test.Aster", "test.Birch")), changes) }
         compose.onNodeWithText("Birch").performClick()
         compose.onNodeWithText("Apply").performClick()
-        compose.onNodeWithText("Birch").assertIsOn()
+        compose.onNodeWithText("Birch").assertIsOff().assert(hasStateDescription("Will use VPN after Apply"))
+        compose.runOnIdle { assertEquals(setOf("test.Aster", "test.Birch"), selected) }
+        compose.onNodeWithText("Apply").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(changes[1], changes[2])
+            assertEquals(setOf("test.Aster"), selected)
+        }
         compose.onNodeWithText("Apply").assertDoesNotExist()
         compose.onNodeWithText("Aster").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Discard").performClick()
         compose.onNodeWithText("Aster").assertIsOn()
-        compose.runOnIdle { assertEquals(2, changes.size) }
+        compose.runOnIdle { assertEquals(3, changes.size) }
     }
 
     @Test fun vibrationSettingsStayAccessibleWhenDisabled() {
@@ -596,7 +607,7 @@ class InteractionTest : GalleryFixture() {
         var selected by mutableStateOf(emptySet<String>())
         compose.setContent {
             FamilyTheme {
-                AppsPage(apps, selected, {}) { selected = it }
+                AppsPage(apps, selected, {}) { selected = it; true }
             }
         }
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)

@@ -157,7 +157,7 @@ data class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?) 
 @Composable
 fun AppsPage(
     apps: List<AppEntry>?, saved: Set<String>, onBack: () -> Unit, lockdown: Boolean = false,
-    batch: Boolean = false, onChange: suspend (Set<String>) -> Unit,
+    batch: Boolean = false, onChange: suspend (Set<String>) -> Boolean,
 ) {
     var draft by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var applying by remember { mutableStateOf(false) }
@@ -169,8 +169,7 @@ fun AppsPage(
         applying = true
         scope.launch {
             try {
-                onChange(value)
-                draft = null
+                if (onChange(value)) draft = null
             } finally {
                 applying = false
             }
@@ -209,6 +208,11 @@ fun AppsPage(
             FamilyChip("All apps", !outsideOnly, { outsideOnly = false })
             FamilyChip("Outside VPN", outsideOnly, { outsideOnly = true })
         }
+        if (lockdown) {
+            Text("Android blocks internet access for excluded apps.",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val messages = remember { Messages() }
         LoadHost(when {
             apps == null -> Load.Loading
@@ -239,12 +243,8 @@ fun AppsPage(
             val scroll = if (editing) results else if (outsideOnly) excludedApps else browse
             LazyColumn(Modifier.fillMaxSize().imePadding(), state = scroll,
                 verticalArrangement = Arrangement.spacedBy(UiTokens.rowGap)) {
-                item {
-                    Text(when {
-                        draft != null -> "Apply changes to update VPN routing."
-                        lockdown -> "Android blocks internet access for excluded apps."
-                        else -> "Selected apps connect without VPN."
-                    },
+                if (!lockdown) item {
+                    Text(if (draft != null) "Apply changes to update VPN routing." else "Selected apps connect without VPN.",
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -255,17 +255,21 @@ fun AppsPage(
                 }
                 itemsIndexed(rows, key = { _, app -> app.pkg }) { index, app ->
                     val excluded = app.pkg in selected
+                    val pending = excluded != (app.pkg in saved)
                     val showPackage = labelCounts.getValue(app.label.lowercase()) > 1 ||
                         (query.isNotBlank() && !app.label.contains(query, true))
                     FamilyRow(RowPlace(index == 0, index == rows.lastIndex), app.label,
                         if (showPackage) app.pkg.replace(".", ".\u200B") else null,
                         modifier = Modifier.semantics {
                             stateDescription = when {
+                                pending && !excluded -> "Will use VPN after Apply"
+                                pending && lockdown -> "Internet blocked after Apply"
+                                pending -> "Outside VPN after Apply"
                                 !excluded -> "Uses VPN"
                                 lockdown -> "Internet blocked"
                                 else -> "Outside VPN"
                             }
-                        }, toggle = excluded, enabled = !applying,
+                        }, toggle = excluded, enabled = !applying, highlighted = pending,
                         leading = {
                             if (app.icon != null) Image(app.icon, null, Modifier.size(36.dp))
                             else EntryIcon(Glyph.APPS)

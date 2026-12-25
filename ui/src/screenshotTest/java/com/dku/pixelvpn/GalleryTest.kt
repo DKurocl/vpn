@@ -39,7 +39,7 @@ class GalleryTest : GalleryFixture() {
                         "settings" -> SettingsPage(settings, {})
                         "networks" -> NetworksPage(settings, {})
                         "profile" -> ProfilePage(settings.server, {}, {}, {})
-                        "apps" -> AppsPage(apps, setOf(apps.first().pkg), {}) { }
+                        "apps" -> AppsPage(apps, setOf(apps.first().pkg), {}) { true }
                         "vibrations" -> VibrationsContent(emptyMap(), true)
                         "diagnostics" -> LogPage(listOf("12:00:01  Connected", "12:00:03  Route checked"), {}, {}, {})
                         "setup" -> HomeScreen(HomeState(Status.Kind.SETUP))

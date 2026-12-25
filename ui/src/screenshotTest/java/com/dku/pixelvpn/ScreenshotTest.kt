@@ -90,7 +90,7 @@ class ScreenshotTest : GalleryFixture() {
     @Test fun connecting() = shoot("home-connecting") { HomeScreen(HomeState(Status.Kind.CONNECTING, now = NOW)) }
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
     @Test fun narrowApps() = shoot("apps-narrow") {
-        AppsPage(listOf(AppEntry("org.telegram.messenger", "Telegram", null)), emptySet(), {}, onChange = {})
+        AppsPage(listOf(AppEntry("org.telegram.messenger", "Telegram", null)), emptySet(), {}, onChange = { true })
     }
     @Test fun usage() = shoot("usage") {
         DetailsPage(HomeState(Status.Kind.OFF, monthBytes = 48_300_000_000, now = NOW, days = days), {}, {})
@@ -153,7 +153,7 @@ class ScreenshotTest : GalleryFixture() {
                 AppEntry("com.google.android.youtube", "YouTube", null),
                 AppEntry("org.telegram.messenger", "Telegram", null),
             ),
-            setOf("com.ftband.mono"), {}, onChange = {},
+            setOf("com.ftband.mono"), {}, onChange = { true },
         )
     }
     @Test fun log() = shoot("page-log") {
