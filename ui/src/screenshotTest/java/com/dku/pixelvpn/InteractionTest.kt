@@ -335,8 +335,7 @@ class InteractionTest : GalleryFixture() {
         compose.runOnIdle { state = HomeState(Status.Kind.OFF, error = "Server unavailable") }
         control.assertTextEquals("Try again").performClick()
         compose.runOnIdle { state = HomeState(Status.Kind.PROBLEM) }
-        control.assertTextEquals("Check again")
-        compose.onNodeWithText("Disconnect").performClick()
+        control.assertTextEquals("Disconnect").performClick()
         compose.runOnIdle { assertEquals(listOf(false, true, false), commands) }
     }
 
@@ -348,7 +347,8 @@ class InteractionTest : GalleryFixture() {
                     onCheck = { checks++ })
             }
         }
-        compose.onNodeWithTag("vpn-control").assertTextEquals("Check again").performClick()
+        compose.onNodeWithTag("vpn-control").assertTextEquals("Disconnect")
+        compose.onNodeWithText("Check again").performClick()
         compose.runOnIdle { assertEquals(1, checks) }
     }
 

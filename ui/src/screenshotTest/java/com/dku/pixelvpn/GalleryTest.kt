@@ -49,7 +49,7 @@ class GalleryTest : GalleryFixture() {
                         "pausing" -> HomeScreen(state.copy(kind = Status.Kind.PAUSING))
                         "paused" -> HomeScreen(state.copy(kind = Status.Kind.PAUSED, live = null, pauseUntil = NOW + 300_000))
                         "problem", "portal" -> HomeScreen(state.copy(kind = Status.Kind.PROBLEM,
-                            check = Health.Check(Health.State.PROBLEM, portal = current == "portal", message = "DNS didn't respond.")))
+                            check = Health.Check(Health.State.PROBLEM, portal = current == "portal", dns = false, message = "VPN is on, but websites may not load.")))
                     }
                 }
             }

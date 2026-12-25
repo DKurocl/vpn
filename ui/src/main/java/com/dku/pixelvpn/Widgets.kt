@@ -134,7 +134,7 @@ object Widgets {
         }
         setColorStateList(R.id.w_button, "setBackgroundTintList", disc)
         setColorStateList(R.id.w_glyph, "setImageTintList", glyph)
-        setContentDescription(R.id.w_button, "VPN: ${Status.headline(k)}. ${Status.switchAction(k)}")
+        setContentDescription(R.id.w_button, "VPN: ${Status.headline(k, check)}. ${Status.switchAction(k)}")
         if (toggle != null) setOnClickPendingIntent(R.id.w_button, toggle)
         if (layout == R.layout.widget_small) return@apply
 
@@ -142,7 +142,7 @@ object Widgets {
             val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             setOnClickPendingIntent(android.R.id.background, open)
         }
-        setTextViewText(R.id.w_title, if (compact && k != Status.Kind.PROTECTED) Status.short(k) else Status.headline(k))
+        setTextViewText(R.id.w_title, if (compact && k != Status.Kind.PROTECTED) Status.short(k, check) else Status.headline(k, check))
         val month = Format.bytes(state.monthBytes)
         if (layout == R.layout.widget_wide) {
             setTextViewText(R.id.w_subtitle, when {

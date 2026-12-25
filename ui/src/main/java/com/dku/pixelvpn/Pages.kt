@@ -58,7 +58,7 @@ fun DetailsPage(s: HomeState, onBack: () -> Unit, onCheck: () -> Unit) {
             val separator = if (LocalDensity.current.fontScale > 1.3f) "\n" else " · "
             val exit = listOfNotNull(c.place, c.exitIp).joinToString(separator)
             HeroCard(container = tone.paper) {
-                Text(if (s.kind == Status.Kind.PROBLEM && c.unexpectedExit) "Unexpected exit IP" else Status.headline(s.kind),
+                Text(Status.headline(s.kind, c),
                     style = MaterialTheme.typography.headlineSmallEmphasized, color = tone.ink)
                 Text(when {
                     checking -> "Verifying your public IP and DNS"

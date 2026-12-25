@@ -64,7 +64,6 @@ fun HomeScreen(
     opening: State<Float>? = null,
 ) {
     val active = s.kind.on
-    val retryCheck = s.kind == Kind.PROBLEM && !s.check.portal && !s.check.unexpectedExit
     PageScaffold("VPN", null, actions = { HeaderAction(Glyph.SETTINGS, "Settings", onSettings) },
         onRefresh = onCheck, busy = s.kind == Kind.CHECKING, refreshEnabled = active && s.kind != Kind.CHECKING) {
         val tone = s.tone()
@@ -72,23 +71,20 @@ fun HomeScreen(
         val headline = when {
             failure != null -> "Couldn't connect"
             s.kind == Kind.SETUP && s.unreadableProfile -> "Can't open profile"
-            s.kind == Kind.PROBLEM && s.check.portal -> "Sign in to Wi-Fi"
-            s.kind == Kind.PROBLEM && s.check.unexpectedExit -> "Unexpected exit IP"
-            else -> Status.headline(s.kind)
+            else -> Status.headline(s.kind, s.check)
         }
         val extra = if (LocalDensity.current.fontScale > 1.3f) 0.dp
             else ((LocalWindowInfo.current.containerDpSize.height - 720.dp) / 5).coerceIn(0.dp, 48.dp)
         Column(Modifier.fillMaxWidth().animatePanelSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp + extra, bottom = 4.dp + extra / 2),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RouteButton(s.kind, tone, headline, retry = failure != null, retryCheck = retryCheck, opening = opening,
+                RouteButton(s.kind, tone, headline, retry = failure != null, opening = opening,
                     rechecking = s.check.rechecking) {
                     when (s.kind) {
                         Kind.SETUP -> onImport()
                         Kind.OFF, Kind.PAUSED -> onUseVpn(true)
                         Kind.LOADING, Kind.DISCONNECTING, Kind.PAUSING -> Unit
-                        Kind.PROBLEM -> if (retryCheck) onCheck() else onUseVpn(false)
-                        Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED, Kind.STALE -> onUseVpn(false)
+                        Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED, Kind.PROBLEM, Kind.STALE -> onUseVpn(false)
                     }
                 }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
@@ -111,7 +107,6 @@ fun HomeScreen(
                     failure != null -> FamilyButton("Dismiss", onDismissError, kind = ButtonKind.TEXT)
                     s.kind == Kind.PROBLEM && s.check.portal && !s.lockdown ->
                         FamilyButton("Pause to sign in", { onPause(5) }, kind = ButtonKind.PRIMARY, glyph = Glyph.PAUSE)
-                    retryCheck -> FamilyButton("Disconnect", { onUseVpn(false) }, kind = ButtonKind.TEXT)
                     s.kind == Kind.PROBLEM || s.kind == Kind.STALE -> FamilyButton("Check again", onCheck, kind = ButtonKind.PRIMARY, glyph = Glyph.REFRESH)
                 }
             }

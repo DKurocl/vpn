@@ -99,7 +99,7 @@ class ScreenshotTest : GalleryFixture() {
         HomeScreen(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW))
     }
     @Test fun problem() = shoot("home-problem") {
-        HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Mobile data", message = "The IP check didn't answer."), live, 48_300_000_000, now = NOW))
+        HomeScreen(HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, "Mobile data", dns = true, message = "VPN is on, but we couldn't verify your public IP."), live, 48_300_000_000, now = NOW))
     }
     @Test fun rechecking() = shoot("home-rechecking") {
         HomeScreen(HomeState(Status.Kind.CHECKING, protectedCheck.checking(), live, now = NOW))
@@ -178,7 +178,7 @@ class ScreenshotTest : GalleryFixture() {
             })
         }
         val paused = HomeState(Status.Kind.PAUSED, pauseUntil = NOW + 900_000)
-        val problem = HomeState(Status.Kind.PROBLEM, Health.Check(message = "DNS didn't respond."))
+        val problem = HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, dns = false, message = "VPN is on, but websites may not load."))
         add(Widgets.sample, R.layout.widget_wide, 150, 60, 8, 8)
         add(paused, R.layout.widget_wide, 244, 60, 168, 8)
         listOf(HomeState(Status.Kind.OFF), HomeState(Status.Kind.CHECKING), Widgets.sample, paused, problem)

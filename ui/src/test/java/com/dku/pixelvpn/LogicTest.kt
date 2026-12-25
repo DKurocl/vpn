@@ -235,9 +235,20 @@ class LogicTest {
         val stale = Status.of(Vpn.Phase.ON, Health.State.STALE)
         assertEquals(Status.Kind.STALE, stale)
         assertTrue(Status.acceptsSwitch(stale, false))
-        assertEquals("VPN on", Status.short(stale))
+        assertEquals("VPN on", Status.short(stale, verified))
         assertFalse(Health.Check(Health.State.PROBLEM).unexpectedExit)
         assertTrue(Health.Check(Health.State.PROBLEM, exitIp = "192.0.2.2").unexpectedExit)
+    }
+
+    @Test fun problemLabelsExplainTheRouteWithoutChangingTheSwitch() {
+        val kind = Status.Kind.PROBLEM
+        val failed = Health.Check(Health.State.PROBLEM)
+        assertEquals("Sign in to Wi-Fi", Status.short(kind, failed.copy(portal = true, dns = false)))
+        assertEquals("IP mismatch", Status.short(kind, failed.copy(exitIp = "192.0.2.2")))
+        assertEquals("DNS failed", Status.short(kind, failed.copy(dns = false)))
+        assertEquals("IP check failed", Status.short(kind, failed.copy(dns = true)))
+        assertEquals("Not verified", Status.short(kind, failed.copy(ipv4Verified = true, exitIp = "192.0.2.1")))
+        assertEquals("Disconnect", Status.switchAction(kind))
     }
 
     @Test fun delayedSwitchRequestsRespectTheCurrentState() {

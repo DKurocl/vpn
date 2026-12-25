@@ -276,7 +276,7 @@ object Health {
         if (!dns) {
             val portal = cm.allNetworksCaps().any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) }
             return Check(State.PROBLEM, transport, dns = false, portal = portal,
-                message = if (portal) "This Wi-Fi wants you to sign in first." else "DNS doesn't answer through the VPN.")
+                message = if (portal) "This Wi-Fi wants you to sign in first." else "VPN is on, but websites may not load.")
         }
 
         return verifyExit(expected, transport) { url -> fetch(network, url) }
@@ -329,7 +329,7 @@ object Health {
             transport = transport, exitIp = ip, place = place, dns = true,
             message = when {
                 ok -> null
-                ip == null -> "The IP check didn't answer."
+                ip == null -> "VPN is on, but we couldn't verify your public IP."
                 else -> "The public IP ($ip) differs from your server address."
             },
         )
@@ -399,14 +399,20 @@ object Status {
         }
     }
 
-    fun headline(k: Kind) = when (k) {
+    fun headline(k: Kind, check: Health.Check) = when (k) {
         Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Set up your VPN"
         Kind.OFF -> "Not protected"
         Kind.CONNECTING -> "Connecting…"
         Kind.CHECKING -> "Checking route"
         Kind.PROTECTED -> "Protected"
-        Kind.PROBLEM -> "Not verified"
+        Kind.PROBLEM -> when {
+            check.portal -> "Sign in to Wi-Fi"
+            check.unexpectedExit -> "Unexpected exit IP"
+            check.dns == false -> "DNS not responding"
+            check.dns == true && check.exitIp == null -> "IP check failed"
+            else -> "Not verified"
+        }
         Kind.STALE -> "VPN on"
         Kind.DISCONNECTING -> "Disconnecting…"
         Kind.PAUSING -> "Pausing…"
@@ -414,14 +420,18 @@ object Status {
     }
 
     /** Short form for the Quick Settings tile and the small widget. */
-    fun short(k: Kind) = when (k) {
+    fun short(k: Kind, check: Health.Check) = when (k) {
         Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Set up"
         Kind.OFF -> "Off"
         Kind.CONNECTING -> "Connecting"
         Kind.CHECKING -> "Checking"
         Kind.PROTECTED -> "Protected"
-        Kind.PROBLEM -> "Not verified"
+        Kind.PROBLEM -> when {
+            check.unexpectedExit -> "IP mismatch"
+            check.dns == false && !check.portal -> "DNS failed"
+            else -> headline(k, check)
+        }
         Kind.STALE -> "VPN on"
         Kind.DISCONNECTING -> "Stopping"
         Kind.PAUSING -> "Pausing"

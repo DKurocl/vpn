@@ -81,10 +81,10 @@ class VpnTileService : TileService() {
         tile.state = tileState(kind)
         tile.subtitle = when (kind) {
             Status.Kind.PAUSED -> "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
-            Status.Kind.OFF -> if (Prefs.offByRule(this)) "Off · Trusted Wi-Fi" else Status.short(kind)
-            else -> Status.short(kind)
+            Status.Kind.OFF -> if (Prefs.offByRule(this)) "Off · Trusted Wi-Fi" else Status.short(kind, check)
+            else -> Status.short(kind, check)
         }
-        tile.stateDescription = Status.headline(kind)
+        tile.stateDescription = if (kind == Status.Kind.PROBLEM) Status.headline(kind, check) else tile.subtitle
         tile.updateTile()
     }
 

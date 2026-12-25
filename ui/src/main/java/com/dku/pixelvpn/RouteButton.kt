@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun RouteButton(
     kind: Kind, tone: StatusColors, headline: String, retry: Boolean,
-    opening: State<Float>?, retryCheck: Boolean = false, rechecking: Boolean = false, onClick: () -> Unit,
+    opening: State<Float>?, rechecking: Boolean = false, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val verified = kind == Kind.PROTECTED
@@ -56,7 +56,7 @@ internal fun RouteButton(
     val busy = kind == Kind.CHECKING || kind == Kind.CONNECTING || kind.stopping
     val glyph = when (kind) {
         Kind.PROTECTED, Kind.STALE -> Glyph.SHIELD
-        Kind.PROBLEM -> if (retryCheck) Glyph.REFRESH else Glyph.WARNING
+        Kind.PROBLEM -> Glyph.WARNING
         Kind.PAUSED -> Glyph.PLAY_ARROW
         Kind.PAUSING -> Glyph.PAUSE
         Kind.LOADING, Kind.SETUP -> Glyph.VPN_KEY
@@ -110,11 +110,7 @@ internal fun RouteButton(
         val circle = (maxWidth - 104.dp).coerceIn(120.dp, 216.dp)
         val density = LocalDensity.current
         val large = density.fontScale > 1.3f
-        val action = when {
-            retry -> "Try again"
-            retryCheck -> "Check again"
-            else -> Status.action(kind)
-        }
+        val action = if (retry) "Try again" else Status.action(kind)
         val margin = if (large) 13.dp else 20.dp
         val available = with(density) { (circle - margin * 2).toPx() * .78f }
         // Size for the longest in-session action so the label never shifts when the VPN connects.

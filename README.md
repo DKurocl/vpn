@@ -8,8 +8,8 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 
 - **Connection.** The route from phone to server runs through the central shield. A dotted line
   becomes solid and the shield gains a check when the exit IP is verified. Tap the central button
-  to connect or turn off VPN. If a check times out, the button retries the check
-  and Disconnect stays available below. Pull down to check again. App exclusions and network
+  to connect or turn off VPN. While connected, the shield always disconnects.
+  Use Check again below the status to retry a failed check without dropping the tunnel. Pull down to check again. App exclusions and network
   rules open from Home. The ring and route appear on launch and return from the background.
   Battery Saver and the system animation setting can disable this motion.
 - **Proof, not hope.** After connecting and on every network change the app checks that traffic leaves
