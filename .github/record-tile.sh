@@ -10,20 +10,22 @@ adb install uitests/debug/*.apk
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.dku.pixelvpn.debug/com.dku.pixelvpn.MainActivity
 adb shell "cmd statusbar set-tiles 'custom($component),internet,bt,flashlight'"
+# Record from the emulator host. Android 17 guest codecs cannot capture this virtual display.
+adb emu screenrecord start tile.webm
 adb shell cmd statusbar expand-settings
-adb exec-out screencap -p > tile-preview/start.png
-adb shell screenrecord --time-limit 20 --size 720x1600 /sdcard/tile.mp4 &
-recorder=$!
-adb shell uiautomator dump /sdcard/tile.xml
-adb exec-out cat /sdcard/tile.xml > tile-preview/initial.xml
-for state in Connecting Checking Protected Off; do
-    adb shell cmd statusbar click-tile "$component"
-    adb shell uiautomator dump /sdcard/tile.xml
-    adb exec-out cat /sdcard/tile.xml > "tile-preview/$state.xml"
+adb shell am wait-for-broadcast-idle
+for state in initial Connecting Checking Protected Off; do
+    if [[ "$state" != initial ]]; then
+        adb shell cmd statusbar click-tile "$component"
+    fi
+    adb shell uiautomator dump "/sdcard/$state.xml"
+    adb exec-out cat "/sdcard/$state.xml" > "tile-preview/$state.xml"
 done
-wait "$recorder"
-adb pull /sdcard/tile.mp4 tile-preview/
-adb exec-out screencap -p > tile-preview/end.png
-grep -q 'VPN preview' tile-preview/initial.xml
-grep -q 'Protected' tile-preview/Protected.xml
-grep -q 'Off' tile-preview/Off.xml
+adb emu screenrecord stop
+recording=$(find "$HOME/.android/avd" "$PWD" -name tile.webm -type f -print -quit)
+cp "$recording" tile-preview/tile.webm
+test -s tile-preview/tile.webm
+grep -q 'VPN preview, Off' tile-preview/initial.xml
+for state in Connecting Checking Protected Off; do
+    grep -q "VPN preview, $state" "tile-preview/$state.xml"
+done

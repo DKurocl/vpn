@@ -29,6 +29,7 @@ class TilePreviewService : TileService() {
         tile.state = tileState(kind)
         tile.subtitle = Status.short(kind, Health.Check())
         tile.stateDescription = tile.subtitle
+        tile.contentDescription = "VPN preview, " + tile.subtitle
         tile.updateTile()
     }
 }
