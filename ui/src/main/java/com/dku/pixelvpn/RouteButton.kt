@@ -243,7 +243,7 @@ private class RouteLeg(path: Path, density: Density, ringAtStart: Boolean) {
             for (i in indices) {
                 val at = i.toFloat() / intervals
                 if (fill > 0f && at <= fill) continue
-                val scale = (1f + (spread - at) * intervals).coerceIn(0f, 1f)
+                val scale = (spread * intervals - (i - indices.first)).coerceIn(0f, 1f)
                 if (scale > 0f) drawCircle(dot, stroke.width * .64f * scale, dots[i - indices.first])
             }
         }
