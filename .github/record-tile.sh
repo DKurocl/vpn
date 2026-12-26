@@ -4,15 +4,13 @@ set -euo pipefail
 mkdir -p tile-preview
 component=com.dku.pixelvpn.debug/com.dku.pixelvpn.TilePreviewService
 adb shell df -h /data
-adb shell settings get global animator_duration_scale
+adb shell settings put global animator_duration_scale 1.0
 adb install uitests/debug/*.apk
-adb shell pm enable "$component"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.dku.pixelvpn.debug/com.dku.pixelvpn.MainActivity
 adb shell "cmd statusbar set-tiles 'custom($component),internet,bt,flashlight'"
 adb shell cmd statusbar expand-settings
-adb shell uiautomator dump /sdcard/tile.xml
 adb exec-out screencap -p > tile-preview/start.png
 adb shell screenrecord --time-limit 20 --size 720x1600 /sdcard/tile.mp4 &
 recorder=$!

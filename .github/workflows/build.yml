@@ -40,6 +40,8 @@ jobs:
         with:
           gradle-version: 9.9.1
       - name: Test, lint and build
+        env:
+          ORG_GRADLE_PROJECT_tilePreview: ${{ github.ref != 'refs/heads/main' }}
         run: ./gradlew :family:lint :family:testDebugUnitTest :ui:testDebugUnitTest :ui:lintDebug :ui:lintRelease :ui:assembleRelease :ui:assembleDebug :ui:assembleDebugAndroidTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()

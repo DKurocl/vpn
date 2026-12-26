@@ -52,6 +52,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-pixel.pro")
         }
         debug {
+            manifestPlaceholders["tilePreview"] = providers.gradleProperty("tilePreview").getOrElse("false")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
