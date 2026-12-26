@@ -8,6 +8,7 @@ import com.dku.pixelvpn.Status.Kind
 class TilePreviewService : TileService() {
     private val steps = listOf(Kind.OFF, Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED)
     private var step = 0
+    private var cycle = 0
 
     override fun onStartListening() = show(null, steps[step])
 
@@ -18,6 +19,7 @@ class TilePreviewService : TileService() {
         if (previous == Kind.PROTECTED) {
             show(previous, Kind.DISCONNECTING)
             show(Kind.DISCONNECTING, Kind.OFF)
+            cycle++
         } else {
             show(previous, steps[step])
         }
@@ -25,11 +27,17 @@ class TilePreviewService : TileService() {
 
     private fun show(previous: Kind?, kind: Kind) {
         val tile = qsTile ?: return
-        tile.icon = Icon.createWithResource(this, tileIcon(previous, kind, motion = true))
+        val id = when {
+            cycle == 2 && kind == Kind.CHECKING -> R.drawable.preview_frames
+            cycle == 2 && kind == Kind.PROTECTED -> R.drawable.preview_fill
+            else -> tileIcon(previous, kind, motion = cycle == 0)
+        }
+        tile.icon = Icon.createWithResource(this, id)
         tile.state = tileState(kind)
         tile.subtitle = Status.short(kind, Health.Check())
         tile.stateDescription = tile.subtitle
         tile.contentDescription = "VPN preview, " + tile.subtitle
         tile.updateTile()
+        android.util.Log.i("VpnTilePreview", "$kind: " + resources.getResourceEntryName(id))
     }
 }
