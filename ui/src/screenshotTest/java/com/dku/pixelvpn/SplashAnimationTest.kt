@@ -80,20 +80,28 @@ class SplashAnimationTest {
         val (avd, set) = animation(R.drawable.splash_icon)
         val cell = 360
         val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        fun frame(at: Long): Bitmap {
-            set.currentPlayTime = at
+        fun draw(icon: Drawable): Bitmap {
             val bitmap = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawCircle(cell / 2f, cell / 2f, cell / 3f, white)
-            avd.setBounds(0, 0, cell, cell)
-            avd.draw(canvas)
+            icon.setBounds(0, 0, cell, cell)
+            icon.draw(canvas)
             return bitmap
+        }
+        fun frame(at: Long): Bitmap {
+            set.currentPlayTime = at
+            return draw(avd)
         }
         check(set.totalDuration == 420L)
         val times = listOf(0L, 60L, 100L, 120L, 140L, 170L, 210L, 260L, 330L, set.totalDuration)
         val frames = times.map(::frame)
-        check(frames.first().sameAs(frames.last()))
-        check(!frames.first().sameAs(frames[2]))
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val launcher = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_launcher_foreground)))
+        check(frames.last().sameAs(launcher))
+        val middle = frame(160)
+        check(frames.first().getPixel(150, 200) != Color.WHITE)
+        check(middle.getPixel(150, 200) == Color.WHITE && middle.getPixel(210, 150) != Color.WHITE)
+        check(frames.last().getPixel(210, 150) == Color.WHITE)
         strip("splash-anim", frames)
         val vid = File(dir, "splashvid").apply { mkdirs() }
         for (t in 0L..set.totalDuration step 20L) {

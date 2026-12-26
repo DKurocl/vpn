@@ -42,10 +42,10 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 
 ## System surfaces and motion
 
-- The adaptive launcher, themed layer and splash share the keyhole silhouette in
-  `ic_launcher_foreground.xml`. The 420 ms gesture plays on the system splash window.
+- The launcher, themed layer, splash and tile share the shield and route in `paths.xml`.
+  The 420 ms system splash reveals the route from the phone end to the server end.
   `SplashHandoff` handles that window when available. `rememberLaunchProgress` runs the
-  560 ms entrance in the app on initial launch and after a stop. The route and control
+  560 ms entrance after profile loading and on return after a stop. The route and control
   stay interactive throughout. Battery Saver and disabled animations skip the entrance.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its
@@ -57,7 +57,7 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
   controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
   from a secure, locked shade requests unlock. The switch represents the requested state
-  during connection. Only a verified route gets a check mark. Settings uses the
+  during connection. Only a verified route gets a filled shield. Settings uses the
   last confirmed tile lifecycle event.
 - The 30-day chart accepts taps, horizontal drags and accessibility progress changes.
   Totals reflect phone downloads and uploads. Server billing data is unavailable.

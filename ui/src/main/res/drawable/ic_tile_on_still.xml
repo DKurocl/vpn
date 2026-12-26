@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The tile's on icon at rest: the shield with its check. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="960" android:viewportHeight="960">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M455 872Q320 827 240 706Q160 584 160 444V255Q160 230 174 210Q189 190 212 181L452 91Q466 86 480 86Q494 86 508 91L748 181Q771 190 786 210Q800 230 800 255V444Q800 584 720 706Q640 827 505 872Q499 874 493 875Q487 876 480 876Q473 876 467 875Q461 874 455 872ZM480 796Q584 763 652 664Q720 565 720 444V255Q720 255 720 255Q720 255 720 255L480 165Q480 165 480 165Q480 165 480 165L240 255Q240 255 240 255Q240 255 240 255V444Q240 565 308 664Q376 763 480 796ZM480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Q480 480 480 480Z"/>
-    <path android:name="check" android:pathData="M342,500L438,596L620,414" android:strokeColor="#FFFFFFFF" android:strokeWidth="64"
-        android:strokeLineCap="round" android:strokeLineJoin="round" android:trimPathEnd="1"/>
+    android:width="24dp" android:height="24dp" android:viewportWidth="60" android:viewportHeight="60">
+    <group android:translateX="-24" android:translateY="-24">
+        <path android:pathData="@string/vpn_shield" android:strokeWidth="4.5" android:strokeColor="#FFFFFF" />
+        <path android:name="nodes" android:fillColor="#FFFFFF" android:fillAlpha="0"
+            android:pathData="M41,60 a4,4 0,1 0,8,0 a4,4 0,1 0,-8,0 M59,45 a4,4 0,1 0,8,0 a4,4 0,1 0,-8,0" />
+        <path android:name="route" android:pathData="@string/vpn_mark" android:fillType="evenOdd"
+            android:fillColor="#FFFFFF" android:fillAlpha="1" />
+    </group>
 </vector>

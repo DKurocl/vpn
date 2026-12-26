@@ -2,9 +2,15 @@
 <!-- The resting drawable is also correct when the tile host skips animation. -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:drawable="@drawable/ic_tile_off_still">
-    <target android:name="check">
+    <target android:name="route">
         <aapt:attr name="android:animation">
-            <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="1" android:valueTo="0"
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0"
+                android:duration="160" android:interpolator="@android:interpolator/fast_out_linear_in"/>
+        </aapt:attr>
+    </target>
+    <target android:name="nodes">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1"
                 android:duration="160" android:interpolator="@android:interpolator/fast_out_linear_in"/>
         </aapt:attr>
     </target>

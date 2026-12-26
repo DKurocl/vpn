@@ -377,7 +377,7 @@ private fun Root(phase: Vpn.Phase, shortcut: LaunchAction?, opening: State<Float
                     onTile = {
                         ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
                             ComponentName(ctx, VpnTileService::class.java), "VPN",
-                            Icon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor,
+                            Icon.createWithResource(ctx, R.drawable.ic_tile_on_still), ctx.mainExecutor,
                         ) { result ->
                             if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
                                 result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
