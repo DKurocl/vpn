@@ -17,21 +17,27 @@ class TileRecording {
             (isVisibleToUser && contentDescription?.toString() == "VPN preview, $state") ||
                 (0 until childCount).any { getChild(it)?.hasState(state) == true }
 
-        fun expect(command: String, state: String) {
-            host.executeAndWaitForEvent({
-                val fd = host.executeShellCommand("cmd statusbar $command")
-                ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
-            }, { event ->
-                event.packageName == "com.android.systemui" && host.rootInActiveWindow?.hasState(state) == true
-            }, 30_000)
-            host.waitForIdle(1_000, 15_000)
-            check(host.rootInActiveWindow?.hasState(state) == true) { "Expected $state after $command" }
+        fun statusBar(command: String) {
+            val fd = host.executeShellCommand("cmd statusbar $command")
+            ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
         }
 
-        expect("expand-settings", "Off")
+        // The shade emits a window event when opened. An icon change in a compact
+        // tile can be silent, so check a fresh accessibility tree after each click.
+        fun verify(state: String) {
+            host.waitForIdle(1_000, 15_000)
+            host.clearCache()
+            check(host.rootInActiveWindow?.hasState(state) == true) { "Expected VPN preview, $state" }
+        }
+
+        host.executeAndWaitForEvent({ statusBar("expand-settings") }, { event ->
+            event.packageName == "com.android.systemui" && host.rootInActiveWindow?.hasState("Off") == true
+        }, 30_000)
+        verify("Off")
         repeat(2) {
             for (state in listOf("Connecting", "Checking", "Protected", "Off")) {
-                expect("click-tile $component", state)
+                statusBar("click-tile $component")
+                verify(state)
             }
         }
     }
