@@ -138,6 +138,7 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
     androidTestImplementation(libs.espresso.core)
+    if (tilePreview) androidTestImplementation(libs.uiautomator)
     debugImplementation(libs.compose.ui.test.manifest)
 }
 

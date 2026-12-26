@@ -1,9 +1,10 @@
 package com.dku.pixelvpn
 
-import android.os.ParcelFileDescriptor
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.Test
 
 /** Driven only by record-tile.sh on the disposable Android 17 emulator. */
@@ -11,33 +12,21 @@ import org.junit.Test
 class TileRecording {
     @Test fun verifyShadeTransitions() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val host = instrumentation.uiAutomation
+        val device = UiDevice.getInstance(instrumentation)
         val component = "${instrumentation.targetContext.packageName}/com.dku.pixelvpn.TilePreviewService"
-        fun AccessibilityNodeInfo.hasState(state: String): Boolean =
-            (isVisibleToUser && contentDescription?.toString() == "VPN preview, $state") ||
-                (0 until childCount).any { getChild(it)?.hasState(state) == true }
 
-        fun statusBar(command: String) {
-            val fd = host.executeShellCommand("cmd statusbar $command")
-            ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+        fun expect(command: String, state: String) {
+            device.executeShellCommand("cmd statusbar $command")
+            val tile = By.desc("VPN preview, $state").pkg("com.android.systemui")
+            check(device.wait(Until.hasObject(tile), 30_000) == true) { "Expected VPN preview, $state" }
+            instrumentation.uiAutomation.waitForIdle(1_000, 15_000)
+            check(device.hasObject(tile)) { "VPN preview did not settle on $state" }
         }
 
-        // The shade emits a window event when opened. An icon change in a compact
-        // tile can be silent, so check a fresh accessibility tree after each click.
-        fun verify(state: String) {
-            host.waitForIdle(1_000, 15_000)
-            host.clearCache()
-            check(host.rootInActiveWindow?.hasState(state) == true) { "Expected VPN preview, $state" }
-        }
-
-        host.executeAndWaitForEvent({ statusBar("expand-settings") }, { event ->
-            event.packageName == "com.android.systemui" && host.rootInActiveWindow?.hasState("Off") == true
-        }, 30_000)
-        verify("Off")
+        expect("expand-settings", "Off")
         repeat(2) {
             for (state in listOf("Connecting", "Checking", "Protected", "Off")) {
-                statusBar("click-tile $component")
-                verify(state)
+                expect("click-tile $component", state)
             }
         }
     }
