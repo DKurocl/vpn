@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import com.dku.pixelvpn.Status.Kind
@@ -112,6 +113,16 @@ class SplashAnimationTest {
         avd.stop()
     }
 
+    @Test fun hostCanResolveTileVectorsFromAnotherPackage() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val host = app.createPackageContext("android", 0)
+        for (res in listOf(R.drawable.ic_tile_off, R.drawable.ic_tile_link, R.drawable.ic_tile_on, R.drawable.ic_tile_unfill)) {
+            val icon = Icon.createWithResource(app.packageName, res)
+            val drawable = icon.loadDrawable(host)
+            check(drawable is AnimationDrawable) { app.resources.getResourceName(res) }
+        }
+    }
+
     @Test fun firstToggleInEitherDirectionHasMotion() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         // Match Android 17 CommonTile: the first Animatable is stopped, even after a static icon.
@@ -121,7 +132,7 @@ class SplashAnimationTest {
                 val icon = Icon.createWithResource(context, tileIcon(previous, kind, motion = true))
                 val loaded = requireNotNull(icon.loadDrawable(context)?.constantState).newDrawable()
                 previous = kind
-                loaded is AnimatedVectorDrawable
+                loaded is AnimationDrawable
             }.drop(1)
         }
         check(played(Kind.OFF, Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED) == listOf(Kind.CHECKING, Kind.PROTECTED))
@@ -156,17 +167,20 @@ class SplashAnimationTest {
         val off = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_off_still)))
         val on = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_on_still)))
         val link = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_link_still)))
+        for (kind in Kind.entries) {
+            val resting = draw(requireNotNull(ctx.getDrawable(tileIcon(null, kind, true))))
+            check(resting.sameAs(draw(requireNotNull(ctx.getDrawable(tileIcon(null, kind, false))))))
+        }
         fun transition(id: Int, start: Bitmap, end: Bitmap): List<Bitmap> {
-            check(draw(requireNotNull(ctx.getDrawable(id))).sameAs(end))
-            val (icon, set) = animation(id)
-            val frames = listOf(0, 20, 30, 40, 50, 65, 100).map {
-                set.currentPlayTime = set.totalDuration * it / 100
-                draw(icon)
+            val icon = ctx.getDrawable(id) as AnimationDrawable
+            check(icon.isOneShot)
+            val frames = (0 until icon.numberOfFrames).map {
+                check(icon.getDuration(it) > 0)
+                draw(icon.getFrame(it))
             }
             check(frames.first().sameAs(start) && frames.last().sameAs(end))
-            check(frames.count { !it.sameAs(start) && !it.sameAs(end) } >= 3)
-            icon.stop()
-            return frames
+            check(frames.zipWithNext().count { (a, b) -> !a.sameAs(b) } >= 8)
+            return (0..6).map { frames[it * frames.lastIndex / 6] }
         }
         strip("tile-anim", transition(R.drawable.ic_tile_link, off, link) +
             transition(R.drawable.ic_tile_on, link, on) + transition(R.drawable.ic_tile_unfill, on, link) +

@@ -27,11 +27,7 @@ class TilePreviewService : TileService() {
 
     private fun show(previous: Kind?, kind: Kind) {
         val tile = qsTile ?: return
-        val id = when {
-            cycle == 2 && kind == Kind.CHECKING -> R.drawable.preview_frames
-            cycle == 2 && kind == Kind.PROTECTED -> R.drawable.preview_fill
-            else -> tileIcon(previous, kind, motion = cycle == 0)
-        }
+        val id = tileIcon(previous, kind, motion = cycle == 0)
         tile.icon = Icon.createWithResource(this, id)
         tile.state = tileState(kind)
         tile.subtitle = Status.short(kind, Health.Check())

@@ -19,19 +19,29 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 // Android 17 SystemUI stops the first Animatable it receives, even after a static
-// icon. Supply the real state vector on bind, with its final artwork as the default.
+// icon. Bind a single resting frame so the first transition can play.
 internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean): Int = when (kind) {
     Status.Kind.PAUSING, Status.Kind.PAUSED -> R.drawable.w_glyph_pause
     Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
-    Status.Kind.PROTECTED -> if (motion) R.drawable.ic_tile_on else R.drawable.ic_tile_on_still
-    Status.Kind.OFF -> if (motion) R.drawable.ic_tile_off else R.drawable.ic_tile_off_still
+    Status.Kind.PROTECTED -> when {
+        !motion -> R.drawable.ic_tile_on_still
+        previous == null || previous == kind -> R.drawable.ic_tile_on_rest
+        else -> R.drawable.ic_tile_on
+    }
+    Status.Kind.OFF -> when {
+        !motion -> R.drawable.ic_tile_off_still
+        previous == null || previous == kind -> R.drawable.ic_tile_off_rest
+        else -> R.drawable.ic_tile_off
+    }
     Status.Kind.CHECKING, Status.Kind.DISCONNECTING, Status.Kind.STALE -> when {
         !motion -> R.drawable.ic_tile_link_still
+        previous == null -> R.drawable.ic_tile_link_rest
         previous == Status.Kind.PROTECTED -> R.drawable.ic_tile_unfill
         kind == Status.Kind.CHECKING && previous != Status.Kind.STALE -> R.drawable.ic_tile_link
         else -> R.drawable.ic_tile_link_still
     }
-    Status.Kind.SETUP, Status.Kind.LOADING, Status.Kind.CONNECTING -> R.drawable.ic_tile_off_still
+    Status.Kind.SETUP, Status.Kind.LOADING, Status.Kind.CONNECTING ->
+        if (motion && previous == null) R.drawable.ic_tile_off_rest else R.drawable.ic_tile_off_still
 }
 
 internal fun tileState(kind: Status.Kind) = when {

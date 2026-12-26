@@ -5,8 +5,59 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// SystemUI inflates tile icons in another theme, where app animator IDs cannot be
+// resolved. Package both directions as one-shot lists sharing the same vector frames.
+@CacheableTask
+abstract class GenerateTileFrames : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val template: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun generate() {
+        val dir = outputDir.dir("drawable").get().asFile.apply { mkdirs() }
+        val vector = template.get().asFile.readText()
+        fun frame(name: String, link: Float, fill: Float): String {
+            val edge = 94 - 80 * fill
+            dir.resolve("$name.xml").writeText(vector.replace("{link}", link.toString())
+                .replace("{top}", (edge - 15).toString()).replace("{bottom}", (edge + 15).toString()))
+            return name
+        }
+        fun sequence(name: String, frames: List<String>) {
+            val items = frames.joinToString("\n") {
+                """    <item android:duration="20" android:drawable="@drawable/$it" />"""
+            }
+            dir.resolve("ic_tile_$name.xml").writeText(
+                """<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="true">
+$items
+</animation-list>
+""")
+        }
+        val off = "ic_tile_off_still"
+        val link = "ic_tile_link_still"
+        val on = "ic_tile_on_still"
+        val trace = listOf(off) + (1 until 16).map { frame("tile_trace_$it", it / 16f, 0f) } + link
+        val fill = listOf(link) + (1 until 20).map { frame("tile_fill_$it", 1f, it / 20f) } + on
+        sequence("link", trace)
+        sequence("off", trace.reversed())
+        sequence("on", fill)
+        sequence("unfill", fill.reversed())
+        sequence("off_rest", listOf(off))
+        sequence("link_rest", listOf(link))
+        sequence("on_rest", listOf(on))
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val frames = tasks.register<GenerateTileFrames>("generate${variant.name.replaceFirstChar { it.uppercase() }}TileFrames") {
+        template.set(layout.projectDirectory.file("src/main/tile.xml"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(frames, GenerateTileFrames::outputDir)
+}
+
 // -Pscreenshots=true adds src/screenshotTest (Robolectric renders, compared with goldens).
 val screenshots = providers.gradleProperty("screenshots").orNull == "true"
+
+val tilePreview = providers.gradleProperty("tilePreview").orNull == "true"
 
 android {
     namespace = "com.dku.pixelvpn"
@@ -35,6 +86,7 @@ android {
     buildFeatures { compose = true }
     lint { disable += "UseKtx" }
     if (screenshots) sourceSets["test"].kotlin.directories.add("src/screenshotTest/java")
+    if (tilePreview) sourceSets["androidTest"].kotlin.directories.add("src/tilePreview/java")
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
@@ -52,7 +104,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-pixel.pro")
         }
         debug {
-            manifestPlaceholders["tilePreview"] = providers.gradleProperty("tilePreview").getOrElse("false")
+            manifestPlaceholders["tilePreview"] = tilePreview.toString()
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
