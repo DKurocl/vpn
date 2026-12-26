@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -83,8 +84,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Some launch paths have no splash window. Only hide content once a window covers it.
-        val reveal = RevealState(1f)
-        if (savedInstanceState == null) SplashHandoff.install(this, reveal)
+        val reveal = if (savedInstanceState == null) {
+            RevealState(1f).also { SplashHandoff.install(this, it) }
+        } else null
         enableEdgeToEdge()
         if (savedInstanceState == null) shortcut.value = intent?.launchAction()
         setContent {
@@ -109,18 +111,24 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun VpnWindow(reveal: RevealState, ready: Boolean = true, content: @Composable (State<Float>) -> Unit) {
+internal fun VpnWindow(reveal: RevealState?, ready: Boolean = true, content: @Composable (State<Float>) -> Unit) {
+    // Only the first visit owns the splash and route animation, even if stopped during loading.
+    var launch by remember { mutableStateOf(reveal) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { launch = null }
+
     // Don't spend the entrance animation on the empty page while the profile is loading.
     if (!ready) {
         PageScaffold("VPN", null) { }
         return
     }
-    val opening = rememberLaunchProgress(reveal)
-    Box(Modifier.fillMaxSize().background(Surfaces.page).splashReveal(reveal).graphicsLayer {
+    val start = launch
+    val opening = if (start != null) rememberLaunchProgress(start) else remember { mutableFloatStateOf(1f) }
+    val entrance = if (start == null) Modifier else Modifier.splashReveal(start).graphicsLayer {
         val remaining = 1f - opening.value
         translationY = 14.dp.toPx() * remaining * remaining * remaining
         alpha = 1f - .25f * remaining * remaining
-    }) {
+    }
+    Box(Modifier.fillMaxSize().background(Surfaces.page).then(entrance)) {
         content(opening)
     }
 }

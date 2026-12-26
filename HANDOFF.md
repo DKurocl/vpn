@@ -45,7 +45,8 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 - The launcher, themed layer, splash and tile share the shield and route in `paths.xml`.
   The 420 ms system splash reveals the route from the phone end to the server end.
   `SplashHandoff` handles that window when available. `rememberLaunchProgress` runs the
-  560 ms entrance after profile loading and on return after a stop. The route and control
+  560 ms entrance after profile loading. The first stop clears both effects, even if
+  loading is still in progress. Restored windows skip them too. The route and control
   stay interactive throughout. Battery Saver and disabled animations skip the entrance.
 - `PageHost` handles forward navigation, Back and the predictive gesture. There are no tabs.
   The header icons respond to a press. On Home the line fills in and the shield gains its

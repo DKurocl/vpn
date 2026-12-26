@@ -74,5 +74,6 @@ Use `./gradlew lint test assembleDebug :ui:lintRelease` and
 and compares Robolectric captures with reviewed images, including 360 dp at 100% and 200% in both themes.
 Use `gradlew.bat` on Windows. Device accessibility checks run with `:ui:connectedDebugAndroidTest`.
 The shared `:family` module supplies the theme, page stack, controls, and motion tests.
-`OpeningTest` records the foreground entrance in `ui/build/screenshots/vpn-opening/`
-and checks that the dots stay clear of the ring at full resolution.
+`OpeningTest` records launch and return in `ui/build/screenshots/vpn-opening/`.
+With fixed data, each return frame must match the settled screen before leaving.
+The test also checks that the dots stay clear of the ring at full resolution.
