@@ -110,6 +110,35 @@ jobs:
           path: |
             ui/build/screenshots/
             ui/build/test-results/
+  tile-preview:
+    # Capture the SystemUI host on review branches. This fixture never enters the release APK.
+    if: github.ref != 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPN-ui-tests
+          path: uitests
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash .github/record-tile.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VPN-tile-preview
+          path: tile-preview/
   smoke:
     # The release build installs, starts cold without a crash, and keeps nothing running in the background.
     needs: build
