@@ -9,8 +9,7 @@ adb shell settings put global animator_duration_scale 1.0
 adb install uitests/debug/*.apk
 adb install uitests/androidTest/debug/*.apk
 adb shell wm dismiss-keyguard
-adb shell am start -W -n com.dku.pixelvpn.debug/com.dku.pixelvpn.MainActivity
-adb shell uiautomator dump /sdcard/app.xml
+# Instrumentation starts the package. Launching an activity first forces a task snapshot on restart.
 adb shell "cmd statusbar set-tiles 'custom($component),internet,bt,flashlight'"
 # Record from the emulator host. Android 17 guest codecs cannot capture this virtual display.
 adb emu screenrecord start tile.webm
