@@ -55,8 +55,10 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   Process restart ends it early. Never turn a one-time pause into a trusted Wi-Fi rule.
   The central control and tile resume in one tap. Stay off beside the timer
   and the notification action both check the current pause deadline.
-- `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
-  controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
+- Android 17 SystemUI (`CommonTile.kt`) stops the first animated drawable it sees.
+  Bind the state vector with its final artwork at rest. Use static icons for reduced motion.
+  Checking draws the route. Stopping clears the fill and Off retracts the route.
+  Avoid duplicate updates when diagnostics finish. Long press opens VPN settings. Disconnecting
   from a secure, locked shade requests unlock. The switch represents the requested state
   during connection. Only a verified route gets a filled shield. Settings uses the
   last confirmed tile lifecycle event.

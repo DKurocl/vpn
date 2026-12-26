@@ -4,4 +4,6 @@
     <string name="vpn_shield" translatable="false">M50,31 Q54,29.5 58,31 L70,35.6 Q75.5,37.8 75.5,44 C75.5,61 71.5,68.2 57.5,76.7 Q54,78.8 50.5,76.7 C36.5,68.2 32.5,61 32.5,44 Q32.5,37.8 38,35.6 Z</string>
     <string name="vpn_mark" translatable="false">M50,31 Q54,29.5 58,31 L70,35.6 Q75.5,37.8 75.5,44 C75.5,61 71.5,68.2 57.5,76.7 Q54,78.8 50.5,76.7 C36.5,68.2 32.5,61 32.5,44 Q32.5,37.8 38,35.6 Z
         M49.14,62 A4.6,4.6 0,1 1,49.14,58 C53.5,58 50,43 58.86,43 A4.6,4.6 0,1 1,58.86,47 C54.5,47 58,62 49.14,62 Z</string>
+    <string name="tile_nodes" translatable="false">M41,60 a4,4 0,1 0,8,0 a4,4 0,1 0,-8,0 M59,45 a4,4 0,1 0,8,0 a4,4 0,1 0,-8,0</string>
+    <string name="tile_link" translatable="false">M45,60 H49 C56,60 52,45 59,45 H63</string>
 </resources>

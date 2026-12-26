@@ -18,15 +18,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Only animate a visible change. Reopening the shade starts on the final icon. */
+// Android 17 SystemUI stops the first Animatable it receives, even after a static
+// icon. Supply the real state vector on bind, with its final artwork as the default.
 internal fun tileIcon(previous: Status.Kind?, kind: Status.Kind, motion: Boolean): Int = when (kind) {
     Status.Kind.PAUSING, Status.Kind.PAUSED -> R.drawable.w_glyph_pause
     Status.Kind.PROBLEM -> R.drawable.w_glyph_warning
-    Status.Kind.PROTECTED -> if (motion && previous != null && previous != kind) R.drawable.ic_tile_on
-        else R.drawable.ic_tile_on_still
-    Status.Kind.OFF, Status.Kind.DISCONNECTING -> if (motion && previous == Status.Kind.PROTECTED)
-        R.drawable.ic_tile_off else R.drawable.ic_tile_off_still
-    else -> R.drawable.ic_tile_off_still
+    Status.Kind.PROTECTED -> if (motion) R.drawable.ic_tile_on else R.drawable.ic_tile_on_still
+    Status.Kind.OFF -> if (motion) R.drawable.ic_tile_off else R.drawable.ic_tile_off_still
+    Status.Kind.CHECKING, Status.Kind.DISCONNECTING, Status.Kind.STALE -> when {
+        !motion -> R.drawable.ic_tile_link_still
+        previous == Status.Kind.PROTECTED -> R.drawable.ic_tile_unfill
+        kind == Status.Kind.CHECKING && previous != Status.Kind.STALE -> R.drawable.ic_tile_link
+        else -> R.drawable.ic_tile_link_still
+    }
+    Status.Kind.SETUP, Status.Kind.LOADING, Status.Kind.CONNECTING -> R.drawable.ic_tile_off_still
 }
 
 internal fun tileState(kind: Status.Kind) = when {
@@ -71,21 +76,23 @@ class VpnTileService : TileService() {
     private fun render(phase: Vpn.Phase, check: Health.Check) {
         val tile = qsTile ?: return
         val kind = Status.of(phase, check.state)
-        tile.label = getString(R.string.app_name)
-        if (shown != kind) {
-            val motion = ValueAnimator.areAnimatorsEnabled() &&
-                getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
-            tile.icon = Icon.createWithResource(this, tileIcon(shown, kind, motion))
-            shown = kind
-        }
-        tile.state = tileState(kind)
-        tile.subtitle = when (kind) {
+        val subtitle = when (kind) {
             Status.Kind.PAUSED -> if (Prefs.networkPause(this)) "This network only"
                 else "Paused until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(Prefs.pauseUntil(this)))
             Status.Kind.OFF -> if (Prefs.offByRule(this)) "Off · Trusted Wi-Fi" else Status.short(kind, check)
             else -> Status.short(kind, check)
         }
-        tile.stateDescription = if (kind == Status.Kind.PROBLEM) Status.headline(kind, check) else tile.subtitle
+        val description = if (kind == Status.Kind.PROBLEM) Status.headline(kind, check) else subtitle
+        // Diagnostics can finish after verification. Reposting the same icon restarts its animator.
+        if (shown == kind && tile.subtitle == subtitle && tile.stateDescription == description) return
+        val motion = ValueAnimator.areAnimatorsEnabled() &&
+            getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
+        tile.label = getString(R.string.app_name)
+        tile.icon = Icon.createWithResource(this, tileIcon(shown, kind, motion))
+        tile.state = tileState(kind)
+        tile.subtitle = subtitle
+        tile.stateDescription = description
+        shown = kind
         tile.updateTile()
     }
 

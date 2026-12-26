@@ -8,6 +8,8 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import com.dku.pixelvpn.Status.Kind
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,18 +112,36 @@ class SplashAnimationTest {
         avd.stop()
     }
 
-    @Test fun tileOnlyMovesForVisibleChanges() {
-        val verified = Status.Kind.PROTECTED
-        val checking = Status.Kind.CHECKING
-        check(tileIcon(null, verified, true) == R.drawable.ic_tile_on_still)
-        check(tileIcon(verified, verified, true) == R.drawable.ic_tile_on_still)
-        check(tileIcon(checking, verified, true) == R.drawable.ic_tile_on)
-        check(tileIcon(checking, verified, false) == R.drawable.ic_tile_on_still)
-        check(tileIcon(verified, checking, true) == R.drawable.ic_tile_off_still)
-        check(tileIcon(verified, Status.Kind.DISCONNECTING, true) == R.drawable.ic_tile_off)
-        check(tileIcon(verified, Status.Kind.OFF, false) == R.drawable.ic_tile_off_still)
-        check(tileIcon(verified, Status.Kind.PAUSED, true) == R.drawable.w_glyph_pause)
-        check(tileIcon(verified, Status.Kind.PROBLEM, true) == R.drawable.w_glyph_warning)
+    @Test fun firstToggleInEitherDirectionHasMotion() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        // Match Android 17 CommonTile: the first Animatable is stopped, even after a static icon.
+        fun played(vararg states: Kind): List<Kind> {
+            var previous: Kind? = null
+            return states.filter { kind ->
+                val icon = Icon.createWithResource(context, tileIcon(previous, kind, motion = true))
+                val loaded = requireNotNull(icon.loadDrawable(context)?.constantState).newDrawable()
+                previous = kind
+                loaded is AnimatedVectorDrawable
+            }.drop(1)
+        }
+        check(played(Kind.OFF, Kind.CONNECTING, Kind.CHECKING, Kind.PROTECTED) == listOf(Kind.CHECKING, Kind.PROTECTED))
+        check(played(Kind.PROTECTED, Kind.DISCONNECTING, Kind.OFF) == listOf(Kind.DISCONNECTING, Kind.OFF))
+        check(played(Kind.PROTECTED, Kind.OFF) == listOf(Kind.OFF))
+        check(played(Kind.OFF, Kind.PROTECTED) == listOf(Kind.PROTECTED))
+    }
+
+    @Test fun tileKeepsTheRouteUnfilledUntilVerified() {
+        check(tileIcon(Kind.PROTECTED, Kind.CHECKING, true) == R.drawable.ic_tile_unfill)
+        check(tileIcon(Kind.CHECKING, Kind.PROTECTED, false) == R.drawable.ic_tile_on_still)
+        check(tileIcon(Kind.PROTECTED, Kind.DISCONNECTING, false) == R.drawable.ic_tile_link_still)
+        check(tileIcon(Kind.PROTECTED, Kind.OFF, false) == R.drawable.ic_tile_off_still)
+        check(tileIcon(Kind.PROTECTED, Kind.PAUSED, true) == R.drawable.w_glyph_pause)
+        check(tileIcon(Kind.PROTECTED, Kind.PROBLEM, true) == R.drawable.w_glyph_warning)
+        for (kind in Kind.entries) {
+            val icon = tileIcon(null, kind, false)
+            check((icon == R.drawable.ic_tile_on_still) == (kind == Kind.PROTECTED))
+            check(icon !in listOf(R.drawable.ic_tile_on, R.drawable.ic_tile_off, R.drawable.ic_tile_link, R.drawable.ic_tile_unfill))
+        }
     }
 
     @Test fun tileFrames() {
@@ -135,18 +155,21 @@ class SplashAnimationTest {
         }
         val off = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_off_still)))
         val on = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_on_still)))
+        val link = draw(requireNotNull(ctx.getDrawable(R.drawable.ic_tile_link_still)))
         fun transition(id: Int, start: Bitmap, end: Bitmap): List<Bitmap> {
             check(draw(requireNotNull(ctx.getDrawable(id))).sameAs(end))
             val (icon, set) = animation(id)
-            val frames = listOf(0, 10, 20, 35, 60, 85, 100).map {
+            val frames = listOf(0, 20, 30, 40, 50, 65, 100).map {
                 set.currentPlayTime = set.totalDuration * it / 100
                 draw(icon)
             }
             check(frames.first().sameAs(start) && frames.last().sameAs(end))
-            check(frames.any { !it.sameAs(start) && !it.sameAs(end) })
+            check(frames.count { !it.sameAs(start) && !it.sameAs(end) } >= 3)
             icon.stop()
             return frames
         }
-        strip("tile-anim", transition(R.drawable.ic_tile_on, off, on) + transition(R.drawable.ic_tile_off, on, off))
+        strip("tile-anim", transition(R.drawable.ic_tile_link, off, link) +
+            transition(R.drawable.ic_tile_on, link, on) + transition(R.drawable.ic_tile_unfill, on, link) +
+            transition(R.drawable.ic_tile_off, link, off))
     }
 }
