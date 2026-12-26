@@ -3,6 +3,8 @@
 set -euo pipefail
 mkdir -p tile-preview
 component=com.dku.pixelvpn.debug/com.dku.pixelvpn.TilePreviewService
+adb shell df -h /data
+adb shell settings get global animator_duration_scale
 adb install uitests/debug/*.apk
 adb shell pm enable "$component"
 adb shell input keyevent KEYCODE_WAKEUP
