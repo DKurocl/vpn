@@ -132,9 +132,11 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'
+          system-image-api-level: '37.2'
+          ram-size: 4096M
           disk-size: 6G
           disable-animations: false
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           script: bash .github/record-tile.sh

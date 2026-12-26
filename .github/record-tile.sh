@@ -3,10 +3,10 @@
 set -euo pipefail
 mkdir -p tile-preview
 component=com.dku.pixelvpn.debug/com.dku.pixelvpn.TilePreviewService
-adb shell df -h /data
+trap 'adb logcat -b crash -d > tile-preview/crash.log' EXIT
+adb shell am wait-for-broadcast-idle
 adb shell settings put global animator_duration_scale 1.0
 adb install uitests/debug/*.apk
-adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.dku.pixelvpn.debug/com.dku.pixelvpn.MainActivity
 adb shell "cmd statusbar set-tiles 'custom($component),internet,bt,flashlight'"
