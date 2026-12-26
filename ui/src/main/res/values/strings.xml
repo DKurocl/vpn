@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">VPN</string>
-    <string name="widget_description">VPN status and a switch</string>
     <string name="shortcut_on">Connect</string>
     <string name="shortcut_off">Disconnect</string>
-    <string name="widget_off">Not protected</string>
-    <string name="widget_tap">Tap to connect</string>
 </resources>

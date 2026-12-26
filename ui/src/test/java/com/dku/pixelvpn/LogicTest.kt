@@ -248,7 +248,7 @@ class LogicTest {
         assertEquals("DNS failed", Status.short(kind, failed.copy(dns = false)))
         assertEquals("IP check failed", Status.short(kind, failed.copy(dns = true)))
         assertEquals("Not verified", Status.short(kind, failed.copy(ipv4Verified = true, exitIp = "192.0.2.1")))
-        assertEquals("Disconnect", Status.switchAction(kind))
+        assertEquals("Disconnect", Status.action(kind))
     }
 
     @Test fun delayedSwitchRequestsRespectTheCurrentState() {

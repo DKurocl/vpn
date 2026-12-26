@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The widget switch: the old state fades out over the new one when the launcher applies a change
-     (only an exit fade, so a fresh inflation shows the state at once). -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:exitFadeDuration="350">
-    <item android:state_checked="true" android:drawable="@drawable/w_button_on" />
-    <item android:drawable="@drawable/w_button_off" />
-</selector>

@@ -82,7 +82,7 @@ jobs:
             ui/build/outputs/apk/debug/*.apk
             ui/build/outputs/apk/androidTest/debug/*.apk
   screenshots:
-    # Every page, state and widget rendered on the JVM and compared with its golden in
+    # Every page and state rendered on the JVM and compared with its golden in
     # ui/src/screenshotTest/goldens, so a layout or color change never slips in unseen.
     runs-on: ubuntu-24.04
     timeout-minutes: 25

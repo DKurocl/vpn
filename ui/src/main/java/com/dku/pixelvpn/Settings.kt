@@ -28,7 +28,6 @@ data class SettingsState(
     val haptics: Boolean = true,
     val version: String = "",
     val tileAdded: Boolean = false,
-    val widgetCount: Int = 0,
     val trusted: Set<WifiPoint> = emptySet(),
     val legacy: Set<String> = emptySet(),
     val wifi: WifiPoint? = null,
@@ -53,7 +52,7 @@ internal fun networkSummary(count: Int, auto: Boolean, lan: Boolean) = listOfNot
 fun SettingsPage(
     s: SettingsState, onBack: () -> Unit,
     onAndroidVpn: () -> Unit = {},
-    onProfile: () -> Unit = {}, onTile: () -> Unit = {}, onWidget: () -> Unit = {},
+    onProfile: () -> Unit = {}, onTile: () -> Unit = {},
     onLog: () -> Unit = {}, onVibrations: () -> Unit = {},
 ) {
     PageScaffold("Settings", onBack) {
@@ -71,11 +70,6 @@ fun SettingsPage(
             { if (s.tileAdded) FamilyRow(it, "Quick Settings tile", "Added · Hold the tile to open settings",
                 trailing = { EntryIcon(Glyph.CHECK) })
               else FamilyRow(it, "Add Quick Settings tile", "Switch VPN from the notification shade", onClick = onTile) },
-            { FamilyRow(it, if (s.widgetCount == 0) "Add widget" else "Add another widget", when (s.widgetCount) {
-                0 -> "See status and switch VPN on the home screen"
-                1 -> "1 widget added"
-                else -> "${s.widgetCount} widgets added"
-            }, onClick = onWidget) },
         ))
         FamilyGroup("App", listOf(
             { FamilyRow(it, "Vibration", if (s.haptics) "On for taps and VPN status" else "Off",

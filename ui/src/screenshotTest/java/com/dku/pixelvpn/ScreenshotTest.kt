@@ -2,9 +2,7 @@ package com.dku.pixelvpn
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.view.View
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -36,10 +34,11 @@ abstract class GalleryFixture {
     }
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
-    protected fun save(name: String, view: View = compose.activity.findViewById(android.R.id.content), background: Int? = null) {
+    protected fun save(name: String) {
+        val view = compose.activity.findViewById<View>(android.R.id.content)
         val dir = File(System.getProperty("screenshotDir")!!).apply { mkdirs() }
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        Canvas(bitmap).also { c -> background?.let(c::drawColor) }.also(view::draw)
+        view.draw(Canvas(bitmap))
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         Goldens.check(name, bitmap)
     }
@@ -158,39 +157,5 @@ class ScreenshotTest : GalleryFixture() {
     }
     @Test fun log() = shoot("page-log") {
         LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
-    }
-
-    @Test fun widgets() = renderWidgets()
-
-    @Test @Config(qualifiers = "w448dp-h960dp-notnight-xxhdpi")
-    fun widgetsLight() = renderWidgets()
-
-    private fun renderWidgets() {
-        val ctx = compose.activity
-        val host = FrameLayout(ctx)
-        val d = ctx.resources.displayMetrics.density
-        fun add(state: HomeState, layout: Int, w: Int, h: Int, x: Int, y: Int) {
-            val widget = Widgets.build(ctx, layout, state, null, compact = w < 216).apply(ctx, host)
-            widget.jumpDrawablesToCurrentState()
-            host.addView(widget, FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt()).apply {
-                leftMargin = (x * d).toInt()
-                topMargin = (y * d).toInt()
-            })
-        }
-        val paused = HomeState(Status.Kind.PAUSED, pauseUntil = NOW + 900_000)
-        val problem = HomeState(Status.Kind.PROBLEM, Health.Check(Health.State.PROBLEM, dns = false, message = "VPN is on, but websites may not load."))
-        add(Widgets.sample, R.layout.widget_wide, 150, 60, 8, 8)
-        add(paused, R.layout.widget_wide, 244, 60, 168, 8)
-        listOf(HomeState(Status.Kind.OFF), HomeState(Status.Kind.CHECKING), Widgets.sample, paused, problem)
-            .forEachIndexed { i, state -> add(state, R.layout.widget_small, 72, 72, 8 + 83 * i, 80) }
-        add(Widgets.sample, R.layout.widget_dashboard, 320, 180, 8, 164)
-        add(problem, R.layout.widget_dashboard, 400, 206, 8, 356)
-        add(HomeState(Status.Kind.CONNECTING), R.layout.widget_wide, 216, 60, 8, 574)
-        add(HomeState(Status.Kind.OFF, offByRule = true), R.layout.widget_wide, 168, 60, 236, 574)
-        host.measure(View.MeasureSpec.makeMeasureSpec((420 * d).toInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec((642 * d).toInt(), View.MeasureSpec.EXACTLY))
-        host.layout(0, 0, host.measuredWidth, host.measuredHeight)
-        val night = ctx.resources.configuration.isNightModeActive
-        save(if (night) "widgets" else "widgets-light", host, Color.parseColor(if (night) "#1B1B1F" else "#F4F2F7"))
     }
 }

@@ -1,7 +1,6 @@
 package com.dku.pixelvpn
 
 import android.app.StatusBarManager
-import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ComponentName
@@ -123,7 +122,6 @@ internal fun VpnWindow(reveal: RevealState, content: @Composable (State<Float>) 
 @Composable
 private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Widgets.publishPreview(ctx.applicationContext) } }
     val scope = rememberCoroutineScope()
     val messages = remember { Messages() }
     val show: (String) -> Unit = messages::show
@@ -316,12 +314,11 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
         onPauseOrDispose { }
     }
     val tileAdded by VpnTileService.added.collectAsStateWithLifecycle()
-    val widgetCount by Widgets.count.collectAsStateWithLifecycle()
     val settings = SettingsState(
         routing.allowLan, system,
         server, haptics,
         remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" },
-        tileAdded = tileAdded ?: remember { Prefs.tileAdded(ctx) }, widgetCount = widgetCount,
+        tileAdded = tileAdded ?: remember { Prefs.tileAdded(ctx) },
         trusted = trusted, wifi = point, legacy = legacy,
         wifiUnnamed = point == null && connectedWifi,
         protectElsewhere = protectElsewhere,
@@ -386,13 +383,6 @@ private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone:
                                 VpnTileService.recordTile(ctx, true)
                             }
                             tileFeedback(result)?.let(show)
-                        }
-                    },
-                    onWidget = {
-                        val manager = AppWidgetManager.getInstance(ctx)
-                        if (!manager.isRequestPinAppWidgetSupported ||
-                            !manager.requestPinAppWidget(ComponentName(ctx, VpnWidget::class.java), null, null)) {
-                            show("Touch and hold the home screen, then choose Widgets and find VPN.")
                         }
                     },
                     onLog = { open(Page.LOG) }, onVibrations = { open(Page.VIBRATIONS) },

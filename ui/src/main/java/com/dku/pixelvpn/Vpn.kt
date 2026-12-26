@@ -23,8 +23,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -107,7 +105,7 @@ object Vpn {
         GoBackend.setAlwaysOnCallback {
             scope.launch { restore(app, alwaysOn = true) }
         }
-        // Enter the lock before returning so commands from boot, widgets and Always-on queue
+        // Enter the lock before returning so commands from boot, the tile and Always-on queue
         // behind initialization. File I/O and Android Keystore run off the main thread.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withLock {
@@ -128,7 +126,6 @@ object Vpn {
                 }
             }
             if (Prefs.offByRule(app)) applyNetworkRules()
-            combine(phase, Health.check) { _, _ -> Widgets.refresh(app) }.collect()
         }
     }
 
@@ -526,7 +523,6 @@ object Vpn {
         // not on every reading: a flash write each second is heat for nothing.
         val pending = Usage.Pending { at, bytes ->
             Prefs.addUsage(app, at, bytes)
-            Widgets.refresh(app)
         }
         var savedAt = android.os.SystemClock.elapsedRealtime()
         try { while (currentCoroutineContext().isActive) {

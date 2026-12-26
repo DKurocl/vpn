@@ -48,9 +48,7 @@ everything else is this app's own: Compose with Material 3 Expressive, no camera
 - **Heads-up.** A notification when the VPN goes off without being asked to, with Reconnect.
 - **Watchdog.** If packets go out for a minute with no answer and an old handshake on a working
   network, the tunnel is rebuilt (at most every ten minutes).
-- **Everywhere.** Quick Settings tile with the current protection state, a widget (switch, status, and a dashboard
-  in the lock-screen hub), launcher
-  shortcuts, Gemini ("turn on my VPN", "am I protected?" via App Functions), Always-on VPN.
+- **Everywhere.** Quick Settings tile with the current protection state, launcher shortcuts, Gemini ("turn on my VPN", "am I protected?" via App Functions), Always-on VPN.
 - **Safe profile.** The WireGuard profile is encrypted with an Android Keystore key, kept out of
   every backup, and replaced or exported only after the fingerprint.
 

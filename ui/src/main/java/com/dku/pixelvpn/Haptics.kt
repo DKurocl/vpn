@@ -122,8 +122,8 @@ object Haptics {
     fun play(ctx: Context, cue: Cue, take: Take = takeFor(ctx, cue)) {
         val v = vibrator(ctx) ?: return
         runCatching {
-            // In the app: touch feedback, scaled by Android's touch intensity setting. From the widget,
-            // tile or timer the app is in the background, where Android plays only default usage.
+            // In the app: touch feedback, scaled by Android's touch intensity setting. From the tile
+            // or timer the app is in the background, where Android plays only default usage.
             val attributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
             if (inForeground()) v.vibrate(effect(v, take), attributes) else v.vibrate(effect(v, take))
         }

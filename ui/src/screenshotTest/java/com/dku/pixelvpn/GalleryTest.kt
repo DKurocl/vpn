@@ -22,7 +22,7 @@ class GalleryTest : GalleryFixture() {
     private fun gallery(theme: String) {
         val state = HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW,
             days = days, bypassCount = 1, trustedCount = 1, protectElsewhere = true)
-        val settings = SettingsState(server = "192.0.2.1:51820", version = "1.14.0", tileAdded = true, widgetCount = 1,
+        val settings = SettingsState(server = "192.0.2.1:51820", version = "1.14.0", tileAdded = true,
             trusted = setOf(WifiPoint("Apartment", "02:00:00:00:42:21", 4)), wifi = WifiPoint("Guest Wi-Fi", "02:00:00:00:12:34", 2), protectElsewhere = true)
         val apps = listOf(AppEntry("com.ftband.mono", "monobank", null),
             AppEntry("org.telegram.messenger", "Telegram", null))

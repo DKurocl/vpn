@@ -423,7 +423,7 @@ object Status {
         Kind.PAUSED -> "Paused"
     }
 
-    /** Short form for the Quick Settings tile and the small widget. */
+    /** Short form for the Quick Settings tile. */
     fun short(k: Kind, check: Health.Check) = when (k) {
         Kind.LOADING -> "Loading…"
         Kind.SETUP -> "Set up"
@@ -452,9 +452,6 @@ object Status {
 
     fun acceptsSwitch(k: Kind, requested: Boolean) =
         k != Kind.SETUP && !k.busy && requested != k.switchOn
-
-    // Home has a separate Resume button. A single switch on a widget can only resume.
-    fun switchAction(k: Kind) = if (k == Kind.PAUSED) "Resume now" else action(k)
 
     fun action(k: Kind) = when (k) {
         Kind.LOADING -> "Loading…"

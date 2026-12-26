@@ -7,11 +7,11 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 | File | What |
 |---|---|
 | `Vpn.kt` | The tunnel: GoBackend, phase, live counters, monthly usage, watchdog, effective config (local network, bypassed apps) |
-| `Health.kt` | The connection check and `Status` (one state for app, tile, widget) |
+| `Health.kt` | The connection check and `Status` (one state for app and tile) |
 | `Store.kt` | Settings and the Keystore-encrypted profile (migrates 0.2's plain `.conf`) |
 | `Logic.kt` | Pure decisions, unit-tested: profile rules, routes, rates, usage, watchdog, formatting |
 | `HomeScreen.kt`, `RouteButton.kt`, `Pages.kt` | Compose pages and status illustration using the shared `:family` kit |
-| `Tile.kt`, `Widgets.kt`, `VpnFunctions.kt`, `App.kt` | Quick Settings, widget, Gemini, boot restore |
+| `Tile.kt`, `VpnFunctions.kt`, `App.kt` | Quick Settings, Gemini, boot restore |
 | `Notices.kt` | Pause countdown (Live Update) and its alarm, "VPN is off" heads-up |
 | `server/alt-ports.sh` | Server side of the port fallback (UDP 443 and 53 to WireGuard) |
 
@@ -52,15 +52,13 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
   check only when the route is verified. Pause is in the connection summary.
   The network pause watches the default non-VPN route and has a one-hour deadline.
   Process restart ends it early. Never turn a one-time pause into a trusted Wi-Fi rule.
-  The central control, tile and widget resume in one tap. Stay off beside the timer
+  The central control and tile resume in one tap. Stay off beside the timer
   and the notification action both check the current pause deadline.
 - `Tile.kt` supplies resting icons for first display and reduced motion. The shade host
   controls playback of the animated vectors. Long press opens VPN settings. Disconnecting
   from a secure, locked shade requests unlock. The switch represents the requested state
   during connection. Only a verified route gets a check mark. Settings uses the
-  last confirmed tile lifecycle event and the current AppWidgetManager count.
-- Widget actions request a specific direction. A delayed disconnect leaves a timed pause
-  intact. Widget picker previews use synthetic data.
+  last confirmed tile lifecycle event.
 - The 30-day chart accepts taps, horizontal drags and accessibility progress changes.
   Totals reflect phone downloads and uploads. Server billing data is unavailable.
 - App exclusions keep their list position while toggling. Outside VPN shows only excluded apps.
@@ -70,5 +68,4 @@ Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md
 ## Still to try on the phone
 
 Test Wi-Fi → mobile data → Wi-Fi with the screen locked, a reboot with Always-on and
-Gemini picking up the functions. Check a cancelled unlock from the tile, the widget on
-the lock screen and the splash handoff on cold and warm launches.
+Gemini picking up the functions. Check a cancelled unlock from the tile and the splash handoff on cold and warm launches.

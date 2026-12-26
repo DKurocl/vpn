@@ -8,8 +8,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.widget.CheckBox
-import android.widget.FrameLayout
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -39,18 +37,14 @@ class InteractionTest : GalleryFixture() {
         assertEquals("VPN tile added", tileFeedback(StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED))
     }
 
-    @Test fun installedShortcutsReflectSystemState() {
+    @Test fun installedTileReflectsSystemState() {
         var state by mutableStateOf(SettingsState())
         compose.setContent { FamilyTheme { SettingsPage(state, {}) } }
         compose.onNodeWithText("Add Quick Settings tile").assertHasClickAction()
-        compose.onNodeWithText("Add widget").assertHasClickAction()
-        compose.runOnIdle { state = state.copy(tileAdded = true, widgetCount = 2) }
+        compose.runOnIdle { state = state.copy(tileAdded = true) }
         compose.onNodeWithText("Quick Settings tile").assertHasNoClickAction()
-        compose.onNodeWithText("2 widgets added").assertExists()
-        compose.onNodeWithText("Add another widget").assertHasClickAction()
         compose.runOnIdle { state = SettingsState() }
         compose.onNodeWithText("Add Quick Settings tile").assertHasClickAction()
-        compose.onNodeWithText("Add widget").assertHasClickAction()
     }
 
     @Test fun onlyThePrivateAliasAcceptsTunnelCommands() {
@@ -105,18 +99,11 @@ class InteractionTest : GalleryFixture() {
         assertEquals(false, Prefs.wantUp(ctx))
     }
 
-    @Test fun widgetUsesTheRequestedStateBeforeVerification() {
-        val context = compose.activity
-        val host = FrameLayout(context)
+    @Test fun tileUsesTheRequestedStateBeforeVerification() {
         val checked = setOf(Status.Kind.CONNECTING, Status.Kind.CHECKING, Status.Kind.PROTECTED, Status.Kind.PROBLEM, Status.Kind.STALE)
         for (kind in Status.Kind.entries) {
-            val view = Widgets.build(context, R.layout.widget_wide, HomeState(kind), null).apply(context, host)
-            val button = view.findViewById<CheckBox>(R.id.w_button)
-            assertEquals(kind in checked, button.isChecked)
-            assertEquals(!kind.busy, button.isEnabled)
-            assertEquals(button.isChecked, tileState(kind) == Tile.STATE_ACTIVE)
-            assertEquals(button.isEnabled, tileState(kind) != Tile.STATE_UNAVAILABLE)
-            check(button.contentDescription.contains(if (kind == Status.Kind.PAUSED) "Resume now" else Status.action(kind)))
+            assertEquals(kind in checked, tileState(kind) == Tile.STATE_ACTIVE)
+            assertEquals(!kind.busy, tileState(kind) != Tile.STATE_UNAVAILABLE)
         }
     }
 
