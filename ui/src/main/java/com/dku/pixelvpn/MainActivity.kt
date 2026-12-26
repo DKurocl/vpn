@@ -89,8 +89,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) shortcut.value = intent?.launchAction()
         setContent {
             FamilyTheme {
-                VpnWindow(reveal) { opening ->
-                    Root(shortcut.value, opening) { shortcut.value = null }
+                val phase by Vpn.phase.collectAsStateWithLifecycle()
+                VpnWindow(reveal, ready = phase != Vpn.Phase.LOADING) { opening ->
+                    Root(phase, shortcut.value, opening) { shortcut.value = null }
                 }
             }
         }
@@ -108,7 +109,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun VpnWindow(reveal: RevealState, content: @Composable (State<Float>) -> Unit) {
+internal fun VpnWindow(reveal: RevealState, ready: Boolean = true, content: @Composable (State<Float>) -> Unit) {
+    // Don't spend the entrance animation on the empty page while the profile is loading.
+    if (!ready) {
+        PageScaffold("VPN", null) { }
+        return
+    }
     val opening = rememberLaunchProgress(reveal)
     Box(Modifier.fillMaxSize().background(Surfaces.page).splashReveal(reveal).graphicsLayer {
         val remaining = 1f - opening.value
@@ -120,17 +126,12 @@ internal fun VpnWindow(reveal: RevealState, content: @Composable (State<Float>) 
 }
 
 @Composable
-private fun Root(shortcut: LaunchAction?, opening: State<Float>, onShortcutDone: () -> Unit) {
+private fun Root(phase: Vpn.Phase, shortcut: LaunchAction?, opening: State<Float>, onShortcutDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val messages = remember { Messages() }
     val show: (String) -> Unit = messages::show
 
-    val phase by Vpn.phase.collectAsStateWithLifecycle()
-    if (phase == Vpn.Phase.LOADING) {
-        PageScaffold("VPN", null) { }
-        return
-    }
     val server by Vpn.server.collectAsStateWithLifecycle()
     val check by Health.check.collectAsStateWithLifecycle()
     val live by Vpn.live.collectAsStateWithLifecycle()

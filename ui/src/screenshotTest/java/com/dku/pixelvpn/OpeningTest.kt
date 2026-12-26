@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -21,6 +22,32 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 class OpeningTest : GalleryFixture() {
+    @Test fun slowProfileReadStillShowsTheEntrance() {
+        val ready = mutableStateOf(false)
+        val reveal = RevealState(1f)
+        lateinit var progress: State<Float>
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            FamilyTheme {
+                VpnWindow(reveal, ready = ready.value) { opening ->
+                    progress = opening
+                    HomeScreen(HomeState(Status.Kind.OFF), opening = opening)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { ready.value = true }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(160)
+        compose.runOnIdle {
+            assertTrue("Motion finished before the button appeared: " + progress.value, progress.value in 0.05f..0.5f)
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle { assertEquals(1f, progress.value) }
+    }
+
     @Test fun launchAndReturn() {
         val reveal = RevealState(1f)
         lateinit var progress: State<Float>
