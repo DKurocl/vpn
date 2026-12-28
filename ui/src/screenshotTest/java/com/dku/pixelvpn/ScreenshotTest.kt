@@ -51,7 +51,7 @@ abstract class GalleryFixture {
     }
 
     protected val protectedCheck = Health.Check(
-        Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Observed exit · 2001:db8::21", 31, at = NOW,
+        Health.State.PROTECTED, "Wi-Fi", "192.0.2.1", "Germany", true, "Observed exit · 2001:db8::21", 31, at = NOW,
         dnsConfig = "Servers match profile", ipv6Route = true,
     )
     protected val live = Vpn.Live(
@@ -142,7 +142,7 @@ class ScreenshotTest : GalleryFixture() {
         DetailsPage(HomeState(Status.Kind.PROTECTED, protectedCheck, live, 48_300_000_000, now = NOW, days = days, port = 443), {}, {})
     }
     @Test fun settings() = shoot("page-settings") {
-        SettingsPage(SettingsState(allowLan = false, system = true to false, server = "141.147.10.20:51820", version = "1.0.0"), {})
+        SettingsPage(SettingsState(allowLan = false, system = true to false, server = "192.0.2.1:51820", version = "1.0.0"), {})
     }
     @Test fun apps() = shoot("page-apps") {
         AppsPage(
@@ -156,6 +156,6 @@ class ScreenshotTest : GalleryFixture() {
         )
     }
     @Test fun log() = shoot("page-log") {
-        LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 141.147.10.20 (Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
+        LogPage(listOf("19:02:11  Connected", "19:02:13  Check: protected via 192.0.2.1 (Germany)", "19:40:02  Network changed to Mobile data"), {}, {}, {})
     }
 }

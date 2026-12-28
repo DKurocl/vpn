@@ -93,8 +93,8 @@ android {
             if (screenshots) it.systemProperty("user.timezone", "UTC")
             it.systemProperty("screenshots", providers.gradleProperty("screenshots").orNull ?: "")
             it.systemProperty("screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
-            it.systemProperty("goldenDir", file("src/screenshotTest/goldens").absolutePath)
-            it.systemProperty("recordGoldens", providers.gradleProperty("recordGoldens").orNull ?: "")
+            it.systemProperty("goldenDir", layout.buildDirectory.dir("screenshots/goldens").get().asFile.absolutePath)
+            it.systemProperty("recordGoldens", "true")
         }
     }
     buildTypes {

@@ -22,7 +22,7 @@ class AccessibilityUiTest {
     }
 
     private val now = System.currentTimeMillis()
-    private val ok = Health.Check(Health.State.PROTECTED, "Wi-Fi", "141.147.10.20", "Germany", true, "Reachable via VPN", 31, at = now)
+    private val ok = Health.Check(Health.State.PROTECTED, "Wi-Fi", "192.0.2.1", "Germany", true, "Reachable via VPN", 31, at = now)
     private val live = Vpn.Live(2_400_000, 180_000, 812_000_000, 44_000_000, now - 600_000, now - 30_000, List(60) { Rates.Sample(1_000_000L, 90_000L, now - (59 - it) * 1000L) })
     private val days = List(30) { (it * 1_300_000_000L) % 9_000_000_000L }
 
@@ -37,7 +37,7 @@ class AccessibilityUiTest {
         HomeScreen(HomeState(Status.Kind.PAUSED, now = now, pauseUntil = now + 3_600_000, networkPause = true))
     }
     @Test fun details() = check { DetailsPage(HomeState(Status.Kind.PROTECTED, ok, live, 48_000_000_000, now = now, days = days, port = 443), {}, {}) }
-    @Test fun settings() = check { SettingsPage(SettingsState(system = true to true, server = "141.147.10.20:51820", version = "1.1.0"), {}) }
+    @Test fun settings() = check { SettingsPage(SettingsState(system = true to true, server = "192.0.2.1:51820", version = "1.1.0"), {}) }
     @Test fun apps() = check {
         AppsPage(listOf(AppEntry("com.ftband.mono", "monobank", null), AppEntry("org.telegram.messenger", "Telegram", null)), setOf("com.ftband.mono"), {}, onChange = { true })
     }

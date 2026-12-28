@@ -412,7 +412,7 @@ class InteractionTest : GalleryFixture() {
             FamilyTheme { DetailsPage(HomeState(Status.Kind.CHECKING, protectedCheck), {}, {}) }
         }
         compose.onNodeWithText("Checking route").assertExists()
-        compose.onNodeWithText("141.147.10.20").assertDoesNotExist()
+        compose.onNodeWithText("192.0.2.1").assertDoesNotExist()
         compose.onNodeWithText("Protected").assertDoesNotExist()
     }
 
