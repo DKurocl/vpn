@@ -1,6 +1,6 @@
 # VPN 1.1 handoff
 
-Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read README.md first.
+Rewritten from the 0.2 fork of the WireGuard app (November 2026). Read NOTES.md first.
 
 ## Layout (`ui/src/main/java/com/dku/pixelvpn`)
 

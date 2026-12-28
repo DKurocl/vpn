@@ -10,7 +10,7 @@ import org.junit.Test
 import java.time.ZoneId
 
 class LogicTest {
-    private val good = ProfileShape(1, listOf("0.0.0.0/0", "::/0"), "141.147.10.20", 0)
+    private val good = ProfileShape(1, listOf("0.0.0.0/0", "::/0"), "192.0.2.1", 0)
 
     @Test fun aFullTunnelToAnIpv4ServerIsAccepted() = assertNull(ProfileRules.problem(good))
 
@@ -89,7 +89,7 @@ class LogicTest {
             }
         }
         listOf("10.0.0.1", "172.16.5.4", "172.31.255.255", "192.168.1.1").forEach { assertFalse(it, covered(it)) }
-        listOf("1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.167.1.1", "141.147.10.20").forEach { assertTrue(it, covered(it)) }
+        listOf("1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.167.1.1", "192.0.2.1").forEach { assertTrue(it, covered(it)) }
     }
 
     @Test fun graphUsesElapsedTimeAcrossBackgroundSampling() {
